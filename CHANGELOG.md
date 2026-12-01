@@ -3,6 +3,14 @@
 This fork tracks upstream (damonkohler/home-assistant-beurer-cosynight) and adds
 a bundled Lovelace card.
 
+## [3.0.2] - 2026-12-01
+
+### Fixed
+
+- Card editor: "Visual editor not supported - this._detectSide is not a
+  function". The new per-timer **Side** dropdown called a helper that only the
+  card (not the editor) has. The editor is now covered by tests that render it.
+
 ## [3.0.1] - 2026-12-01
 
 ### Changed

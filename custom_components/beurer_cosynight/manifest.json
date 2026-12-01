@@ -7,5 +7,5 @@
   "documentation": "https://github.com/Mpercy-Git/home-assistant-beurer-cosynight",
   "iot_class": "cloud_polling",
   "requirements": [],
-  "version": "3.0.1"
+  "version": "3.0.2"
 }

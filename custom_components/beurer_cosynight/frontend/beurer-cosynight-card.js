@@ -1,6 +1,18 @@
 const BEURER_ROW_ORDER = ["body", "feet"];
 const BEURER_TIMER_PRESET_MINUTES = [15, 30, 45, 60, 90, 120, 180, 240, 300, 360, 480, 600, 720];
 
+/** Normalise a configured `side` value to "left", "right" or "" (auto). */
+function beurerExplicitSide(value) {
+  const text = String(value === undefined || value === null ? "" : value).toLowerCase();
+  if (text.includes("left")) {
+    return "left";
+  }
+  if (text.includes("right")) {
+    return "right";
+  }
+  return "";
+}
+
 class BeurerCosyNightCard extends HTMLElement {
   setConfig(config) {
     this._config = config || {};
@@ -1152,7 +1164,7 @@ class BeurerCosyNightCardEditor extends HTMLElement {
           <div>
             <label>Side: <select class="timer-side" data-idx="${idx}" style="padding: 4px; margin: 0 8px;">
               ${[["", "Auto"], ["left", "Left"], ["right", "Right"]]
-                .map(([value, label]) => `<option value="${value}"${(this._detectSide(timer.side) || "") === value ? " selected" : ""}>${label}</option>`)
+                .map(([value, label]) => `<option value="${value}"${beurerExplicitSide(timer.side) === value ? " selected" : ""}>${label}</option>`)
                 .join("")}
             </select></label>
           </div>
@@ -1218,7 +1230,7 @@ class BeurerCosyNightCardEditor extends HTMLElement {
 
     const timers = this._timers.map((timer, idx) => {
       const sideInput = this.querySelector(`.timer-side[data-idx="${idx}"]`);
-      const side = sideInput ? sideInput.value : this._detectSide(timer.side) || "";
+      const side = sideInput ? sideInput.value : beurerExplicitSide(timer.side);
       const next = {
         name: this.querySelector(`.timer-name[data-idx="${idx}"]`)?.value || timer.name || "Timer",
         timer_entity: this.querySelector(`.timer-select[data-idx="${idx}"]`)?.value || timer.timer_entity || timer.timer_select_entity,
