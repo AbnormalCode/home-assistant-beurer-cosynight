@@ -16,6 +16,7 @@ from homeassistant.exceptions import (
 from custom_components.beurer_cosynight import (
     PLATFORMS,
     QUICKSTART_SCHEMA,
+    SERVICES,
     async_setup_entry,
     async_unload_entry,
 )
@@ -57,6 +58,30 @@ def _patch_session():
         return_value=MagicMock(),
     ):
         yield
+
+
+@pytest.fixture(autouse=True)
+def _patch_extra_coordinators():
+    """Replace the account/metrics coordinators (they need a real hass)."""
+    with (
+        patch(
+            "custom_components.beurer_cosynight.BeurerCosyNightAccountCoordinator"
+        ) as account,
+        patch(
+            "custom_components.beurer_cosynight.BeurerCosyNightMetricsCoordinator"
+        ) as metrics,
+    ):
+        account.return_value.async_refresh = AsyncMock()
+        metrics.return_value.async_refresh = AsyncMock()
+        yield account, metrics
+
+
+def registered_handler(mock_hass, service: str):
+    """Return the handler registered for ``service``."""
+    for call in mock_hass.services.async_register.call_args_list:
+        if call[0][1] == service:
+            return call[0][2]
+    raise AssertionError(f"{service} was not registered")
 
 
 HA_DEVICE_ID = "ha-device-uuid-001"
@@ -174,10 +199,16 @@ class TestAsyncSetupEntry:
             MockCoord.return_value = AsyncMock()
             await async_setup_entry(mock_hass, mock_entry)
 
-        mock_hass.services.async_register.assert_called_once()
-        call_args = mock_hass.services.async_register.call_args
+        registered = {
+            c[0][1] for c in mock_hass.services.async_register.call_args_list
+        }
+        assert registered == set(SERVICES)
+        call_args = next(
+            c
+            for c in mock_hass.services.async_register.call_args_list
+            if c[0][1] == "quickstart"
+        )
         assert call_args[0][0] == DOMAIN
-        assert call_args[0][1] == "quickstart"
 
     async def test_setup_with_no_devices_logs_warning(
         self, mock_hass, mock_entry, mock_hub_async
@@ -253,7 +284,8 @@ class TestAsyncUnloadEntry:
         result = await async_unload_entry(mock_hass, mock_entry)
 
         assert result is True
-        mock_hass.services.async_remove.assert_called_once_with(DOMAIN, "quickstart")
+        removed = {c[0][1] for c in mock_hass.services.async_remove.call_args_list}
+        assert removed == set(SERVICES)
 
     async def test_unload_non_last_entry_keeps_quickstart_service(self, mock_hass):
         """Unloading an entry when other entries remain should keep the service."""
@@ -326,7 +358,7 @@ class TestQuickstartService:
         ):
             await async_setup_entry(mock_hass, mock_entry)
 
-        handler = mock_hass.services.async_register.call_args[0][2]
+        handler = registered_handler(mock_hass, "quickstart")
         yield handler
         dr_patcher.stop()
 
@@ -477,7 +509,7 @@ class TestQuickstartService:
         ):
             await async_setup_entry(mock_hass, mock_entry)
 
-            handler = mock_hass.services.async_register.call_args[0][2]
+            handler = registered_handler(mock_hass, "quickstart")
 
             # Return a Beurer device with a DIFFERENT id.
             other_entry = MagicMock()
@@ -706,4 +738,6 @@ class TestPlatforms:
         assert Platform.SENSOR in PLATFORMS
         assert Platform.BUTTON in PLATFORMS
         assert Platform.NUMBER in PLATFORMS
-        assert len(PLATFORMS) == 4
+        assert Platform.BINARY_SENSOR in PLATFORMS
+        assert Platform.SWITCH in PLATFORMS
+        assert len(PLATFORMS) == 6

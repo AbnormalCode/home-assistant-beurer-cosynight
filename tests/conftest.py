@@ -52,6 +52,8 @@ def mock_hass(tmp_path):
     hass = MagicMock()
     hass.config.path.return_value = str(tmp_path / ".storage" / "beurer_token")
     hass.data = {}
+    hass.config.time_zone = "UTC"
+    hass.config.currency = "GBP"
     hass.config_entries.async_forward_entry_setups = AsyncMock()
     hass.config_entries.async_unload_platforms = AsyncMock(return_value=True)
     return hass
@@ -114,6 +116,31 @@ class FakeHttpClient:
                 url,
                 {"data": data, "json": json, "headers": headers, "timeout": timeout},
             )
+        )
+        return self._next_response()
+
+    async def patch(
+        self,
+        url: str,
+        *,
+        json: dict[str, Any] | None = None,
+        headers: dict[str, str] | None = None,
+        timeout: float | None = None,
+    ) -> dict:
+        self.requests.append(
+            ("PATCH", url, {"json": json, "headers": headers, "timeout": timeout})
+        )
+        return self._next_response()
+
+    async def delete(
+        self,
+        url: str,
+        *,
+        headers: dict[str, str] | None = None,
+        timeout: float | None = None,
+    ) -> dict:
+        self.requests.append(
+            ("DELETE", url, {"headers": headers, "timeout": timeout})
         )
         return self._next_response()
 

@@ -126,6 +126,8 @@ class TestAsyncSetupEntry:
                 "entry1": {
                     "devices": [device],
                     "coordinators": {device.id: coordinator},
+                    "account_coordinator": MagicMock(),
+                    "metrics_coordinators": {device.id: MagicMock()},
                 }
             }
         }
@@ -140,5 +142,5 @@ class TestAsyncSetupEntry:
 
         await async_setup_entry(mock_hass, entry, async_add_entities)
 
-        assert len(added_entities) == 1
+        assert len(added_entities) == 6
         assert isinstance(added_entities[0], DeviceTimerSensor)

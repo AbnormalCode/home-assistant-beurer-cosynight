@@ -1,4 +1,10 @@
-"""Beurer CosyNight API client."""
+"""Beurer CosyNight API client.
+
+Talks to the Beurer "connect" cloud used by the CosyNight app (1.8.0+):
+
+* ``https://sso.connect.beurer.com`` - OpenID Connect token endpoint.
+* ``https://cosynight.connect.beurer.com`` - device API (``/api/v2/...``).
+"""
 
 from __future__ import annotations
 
@@ -8,15 +14,32 @@ import datetime
 import json
 import logging
 import os
+import re
+import time
 from typing import Any, Protocol, runtime_checkable
+from urllib.parse import urlencode
 
-_BASE_URL = "https://cosynight.azurewebsites.net"
-_DATETIME_FORMAT = "%a, %d %b %Y %H:%M:%S %Z"
+_API_URL = "https://cosynight.connect.beurer.com"
+_SSO_URL = "https://sso.connect.beurer.com"
+
+# Public OAuth client baked into the official app (shared by every install).
+_CLIENT_ID = "beurersso"
+_CLIENT_SECRET = "xm(n%TJe:~6s#5Sw"
+_SCOPE = "sso offline_access cosynight"
+_TOKEN_VERSION = "2"
+_APP_ID = "7"  # App id the official CosyNight app registers itself with
+
+_ACCEPT_LANGUAGE = "en"
 _REQUEST_TIMEOUT = 10
 _REFRESH_THRESHOLD = 0.8  # Refresh when 80% of token lifetime has elapsed
 _PASSWORD_AUTH_RETRIES = 2
 _PASSWORD_AUTH_BACKOFF = 2.0  # Seconds, doubles each retry
+# The API reports monetary values (tariff, costs) in hundredths of a currency unit.
+_MONEY_SCALE = 100
 _LOGGER = logging.getLogger(__name__)
+
+# Weekday numbering used by the timetable API: 1 = Monday ... 7 = Sunday.
+WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 
 
 # ---------------------------------------------------------------------------
@@ -34,6 +57,10 @@ class AuthError(BeurerCosyNightError):
 
 class ApiError(BeurerCosyNightError):
     """API communication error."""
+
+    def __init__(self, message: str = "", *, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status
 
 
 # ---------------------------------------------------------------------------
@@ -63,11 +90,28 @@ class HttpClient(Protocol):
         timeout: float | None = None,
     ) -> dict[str, Any]: ...
 
+    async def patch(
+        self,
+        url: str,
+        *,
+        json: dict[str, Any] | None = None,
+        headers: dict[str, str] | None = None,
+        timeout: float | None = None,
+    ) -> dict[str, Any]: ...
+
+    async def delete(
+        self,
+        url: str,
+        *,
+        headers: dict[str, str] | None = None,
+        timeout: float | None = None,
+    ) -> dict[str, Any]: ...
+
     async def close(self) -> None: ...
 
 
 # ---------------------------------------------------------------------------
-# AiohttpClient — production implementation
+# AiohttpClient - production implementation
 # ---------------------------------------------------------------------------
 
 
@@ -77,6 +121,49 @@ class AiohttpClient:
     def __init__(self, session) -> None:
         self._session = session
 
+    async def _request(
+        self,
+        method: str,
+        url: str,
+        *,
+        headers: dict[str, str] | None = None,
+        timeout: float | None = None,
+        **kwargs: Any,
+    ) -> dict[str, Any]:
+        try:
+            async with self._session.request(
+                method, url, headers=headers, timeout=timeout, **kwargs
+            ) as resp:
+                if resp.status in (401, 403):
+                    raise AuthError(f"HTTP {resp.status}")
+                if resp.status >= 400:
+                    raise ApiError(
+                        f"HTTP {resp.status}{await self._error_detail(resp)}",
+                        status=resp.status,
+                    )
+                text = await resp.text()
+                if not text.strip():
+                    return {}
+                body = json.loads(text)
+                return body if isinstance(body, dict) else {"data": body}
+        except (AuthError, ApiError):
+            raise
+        except Exception as err:
+            raise ApiError(str(err)) from err
+
+    @staticmethod
+    async def _error_detail(resp) -> str:
+        """Best-effort extraction of an OIDC/API error message."""
+        try:
+            body = json.loads(await resp.text())
+        except Exception:  # noqa: BLE001 - detail is purely informational
+            return ""
+        if not isinstance(body, dict):
+            return ""
+        detail = body.get("error_description") or body.get("description")
+        detail = detail or body.get("error") or body.get("message")
+        return f": {detail}" if detail else ""
+
     async def get(
         self,
         url: str,
@@ -84,17 +171,7 @@ class AiohttpClient:
         headers: dict[str, str] | None = None,
         timeout: float | None = None,
     ) -> dict[str, Any]:
-        try:
-            async with self._session.get(url, headers=headers, timeout=timeout) as resp:
-                if resp.status in (401, 403):
-                    raise AuthError(f"HTTP {resp.status}")
-                if resp.status >= 400:
-                    raise ApiError(f"HTTP {resp.status}")
-                return await resp.json()
-        except (AuthError, ApiError):
-            raise
-        except Exception as err:
-            raise ApiError(str(err)) from err
+        return await self._request("GET", url, headers=headers, timeout=timeout)
 
     async def post(
         self,
@@ -105,22 +182,82 @@ class AiohttpClient:
         headers: dict[str, str] | None = None,
         timeout: float | None = None,
     ) -> dict[str, Any]:
-        try:
-            async with self._session.post(
-                url, data=data, json=json, headers=headers, timeout=timeout
-            ) as resp:
-                if resp.status in (401, 403):
-                    raise AuthError(f"HTTP {resp.status}")
-                if resp.status >= 400:
-                    raise ApiError(f"HTTP {resp.status}")
-                return await resp.json()
-        except (AuthError, ApiError):
-            raise
-        except Exception as err:
-            raise ApiError(str(err)) from err
+        return await self._request(
+            "POST", url, headers=headers, timeout=timeout, data=data, json=json
+        )
+
+    async def patch(
+        self,
+        url: str,
+        *,
+        json: dict[str, Any] | None = None,
+        headers: dict[str, str] | None = None,
+        timeout: float | None = None,
+    ) -> dict[str, Any]:
+        return await self._request(
+            "PATCH", url, headers=headers, timeout=timeout, json=json
+        )
+
+    async def delete(
+        self,
+        url: str,
+        *,
+        headers: dict[str, str] | None = None,
+        timeout: float | None = None,
+    ) -> dict[str, Any]:
+        return await self._request("DELETE", url, headers=headers, timeout=timeout)
 
     async def close(self) -> None:
-        """No-op — HA's shared session is managed by async_get_clientsession."""
+        """No-op - HA's shared session is managed by async_get_clientsession."""
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+_ISO_DURATION_RE = re.compile(
+    r"^P(?:(?P<d>\d+)D)?(?:T(?:(?P<h>\d+)H)?(?:(?P<m>\d+)M)?(?:(?P<s>\d+)S)?)?$"
+)
+_CLOCK_RE = re.compile(r"^(?P<h>\d{1,2}):(?P<m>\d{2})(?::\d{2})?$")
+
+
+def parse_api_time(value: str | None) -> str:
+    """Convert an API time (ISO-8601 duration since midnight) to ``HH:MM``.
+
+    The API encodes times of day as durations such as ``PT23H30M`` or ``PT0S``.
+    """
+    match = _ISO_DURATION_RE.match((value or "").strip())
+    if not match:
+        raise ValueError(f"Unrecognised time value: {value!r}")
+    hours = int(match["h"] or 0) + 24 * int(match["d"] or 0)
+    minutes = int(match["m"] or 0)
+    return f"{hours % 24:02d}:{minutes:02d}"
+
+
+def format_api_time(value: str) -> str:
+    """Convert ``HH:MM`` to the ISO-8601 duration form the API expects."""
+    match = _CLOCK_RE.match(value.strip())
+    if not match:
+        raise ValueError(f"Time must look like HH:MM, got {value!r}")
+    hours, minutes = int(match["h"]), int(match["m"])
+    if hours > 23 or minutes > 59:
+        raise ValueError(f"Time out of range: {value!r}")
+    out = "PT"
+    if hours:
+        out += f"{hours}H"
+    if minutes:
+        out += f"{minutes}M"
+    return "PT0S" if out == "PT" else out
+
+
+def _format_version(raw: Any) -> str | None:
+    """Format a ``Version`` object (System.Version style) as ``a.b.c.d``."""
+    if not isinstance(raw, dict):
+        return None
+    parts = [raw.get(k) for k in ("major", "minor", "build", "revision")]
+    if all(part is None for part in parts):
+        return None
+    return ".".join(str(part if part is not None else 0) for part in parts)
 
 
 # ---------------------------------------------------------------------------
@@ -133,7 +270,9 @@ class Device:
     active: bool
     id: str
     name: str
-    requiresUpdate: bool
+    requiresUpdate: bool = False
+    deviceFirmware: str | None = None
+    availableFirmware: str | None = None
 
 
 @dataclasses.dataclass
@@ -152,20 +291,56 @@ class Status:
     heartbeat: int
     id: str
     name: str
-    requiresUpdate: bool
     timer: int
+    requiresUpdate: bool = False
+
+
+@dataclasses.dataclass
+class TimetableSetting:
+    """One heating period of a timetable zone."""
+
+    start: str  # HH:MM
+    end: str  # HH:MM
+    level: int  # 0-9
+
+
+@dataclasses.dataclass
+class Timetable:
+    """A weekly heating schedule for one device."""
+
+    id: str | None
+    device_id: str
+    active: bool
+    weekdays: list[int]  # 1 = Monday ... 7 = Sunday
+    body: list[TimetableSetting]
+    feet: list[TimetableSetting]
+    device_name: str | None = None
+
+
+@dataclasses.dataclass
+class DayMetric:
+    """Energy use for one day."""
+
+    date: datetime.datetime
+    kwh: float
+    cost: float
+
+
+@dataclasses.dataclass
+class DeviceMetrics:
+    """Usage statistics for a device."""
+
+    days: list[DayMetric]
+    price_per_kwh: float | None  # Latest electricity tariff, if one has been set
 
 
 @dataclasses.dataclass
 class _Token:
     access_token: str
-    expires: str
-    expires_in: int
-    issued: str
     refresh_token: str
     token_type: str
-    user_email: str
-    user_id: str
+    expires_in: int  # Seconds
+    issued_at: float  # Unix timestamp the token was received
 
 
 # ---------------------------------------------------------------------------
@@ -181,29 +356,43 @@ class BeurerCosyNight:
         token_path: str | None = None,
         username: str | None = None,
         password: str | None = None,
+        time_zone: datetime.tzinfo | None = None,
     ) -> None:
         self._client = client
         self._token: _Token | None = None
         self._token_path = token_path or "token"
         self._username = username
         self._password = password
+        self._time_zone = time_zone
         self._refresh_lock = asyncio.Lock()
 
+    # -- token persistence ---------------------------------------------------
+
     def _load_token(self) -> None:
-        """Load token from disk if it exists (sync — called via to_thread)."""
+        """Load token from disk if it exists (sync - called via to_thread).
+
+        Token files written by older versions (which used the previous
+        backend) are ignored, forcing a fresh login.
+        """
         if self._token_path == os.devnull:
             return
         try:
             if os.path.exists(self._token_path):
                 with open(self._token_path) as f:
-                    self._token = _Token(**json.load(f))
+                    raw = json.load(f)
+                fields = {f.name for f in dataclasses.fields(_Token)}
+                if not isinstance(raw, dict) or not fields <= raw.keys():
+                    _LOGGER.info("Ignoring token file from a previous version")
+                    self._token = None
+                    return
+                self._token = _Token(**{k: raw[k] for k in fields})
                 _LOGGER.debug("Loaded token from %s", self._token_path)
         except (json.JSONDecodeError, TypeError, OSError) as err:
             _LOGGER.warning("Failed to load token from %s: %s", self._token_path, err)
             self._token = None
 
     def _save_token(self) -> None:
-        """Persist token to disk (sync — called via to_thread)."""
+        """Persist token to disk (sync - called via to_thread)."""
         try:
             os.makedirs(os.path.dirname(self._token_path) or ".", exist_ok=True)
             with open(self._token_path, "w") as f:
@@ -214,45 +403,64 @@ class BeurerCosyNight:
 
     async def _update_token(self, body: dict) -> None:
         """Parse token response and persist to disk."""
-        body = dict(body)  # don't mutate the original
-        body["expires"] = body.pop(".expires")
-        body["issued"] = body.pop(".issued")
-        self._token = _Token(**body)
+        try:
+            self._token = _Token(
+                access_token=body["access_token"],
+                refresh_token=body["refresh_token"],
+                token_type=body.get("token_type") or "Bearer",
+                expires_in=int(body["expires_in"]),
+                issued_at=time.time(),
+            )
+        except (KeyError, TypeError, ValueError) as err:
+            raise ApiError(f"Unexpected token response: {err}") from err
         await asyncio.to_thread(self._save_token)
 
     def _is_expired(self) -> bool:
         """Check if the current token is expired."""
         if self._token is None:
             return True
-        expires = datetime.datetime.strptime(self._token.expires, _DATETIME_FORMAT)
-        expires = expires.replace(tzinfo=datetime.timezone.utc)
-        return datetime.datetime.now(datetime.timezone.utc) > expires
+        return time.time() >= self._token.issued_at + self._token.expires_in
 
     def _needs_refresh(self) -> bool:
         """Check if the token should be proactively refreshed.
 
         Returns True if the token is expired OR if more than 80% of the
         token's lifetime has elapsed. Refreshing before expiry avoids
-        hitting the API with an already-expired token, which some OAuth
-        servers reject.
+        hitting the API with an already-expired token.
         """
         if self._token is None:
             return True
-        issued = datetime.datetime.strptime(self._token.issued, _DATETIME_FORMAT)
-        issued = issued.replace(tzinfo=datetime.timezone.utc)
-        expires = datetime.datetime.strptime(self._token.expires, _DATETIME_FORMAT)
-        expires = expires.replace(tzinfo=datetime.timezone.utc)
-        lifetime = (expires - issued).total_seconds()
-        if lifetime <= 0:
-            return True
-        now = datetime.datetime.now(datetime.timezone.utc)
-        elapsed = (now - issued).total_seconds()
-        return elapsed >= lifetime * _REFRESH_THRESHOLD
+        elapsed = time.time() - self._token.issued_at
+        return elapsed >= self._token.expires_in * _REFRESH_THRESHOLD
+
+    # -- authentication ------------------------------------------------------
+
+    async def _token_request(self, form: dict[str, str]) -> dict[str, Any]:
+        """POST a grant to the SSO token endpoint."""
+        payload = {
+            **form,
+            "client_id": _CLIENT_ID,
+            "client_secret": _CLIENT_SECRET,
+            "scope": _SCOPE,
+            "version": _TOKEN_VERSION,
+        }
+        try:
+            return await self._client.post(
+                _SSO_URL + "/connect/token",
+                data=payload,
+                headers={"Accept-Language": _ACCEPT_LANGUAGE},
+                timeout=_REQUEST_TIMEOUT,
+            )
+        except ApiError as err:
+            # OIDC reports bad credentials / dead refresh tokens as HTTP 400.
+            if err.status == 400:
+                raise AuthError(str(err)) from err
+            raise
 
     async def _refresh_token(self) -> None:
         """Refresh the access token with asyncio.Lock to prevent concurrent refresh."""
         async with self._refresh_lock:
-            # Re-check inside lock — another coroutine may have refreshed already
+            # Re-check inside lock - another coroutine may have refreshed already
             if self._token is not None and not self._needs_refresh():
                 return
 
@@ -270,13 +478,11 @@ class BeurerCosyNight:
                 int(_REFRESH_THRESHOLD * 100),
             )
             try:
-                body = await self._client.post(
-                    _BASE_URL + "/token",
-                    data={
+                body = await self._token_request(
+                    {
                         "grant_type": "refresh_token",
                         "refresh_token": self._token.refresh_token,
-                    },
-                    timeout=_REQUEST_TIMEOUT,
+                    }
                 )
                 await self._update_token(body)
             except (AuthError, ApiError) as err:
@@ -295,14 +501,8 @@ class BeurerCosyNight:
     async def _authenticate_with_password(self, username: str, password: str) -> None:
         """Authenticate with username/password credentials."""
         _LOGGER.debug("Requesting new token for %s", username)
-        body = await self._client.post(
-            _BASE_URL + "/token",
-            data={
-                "grant_type": "password",
-                "username": username,
-                "password": password,
-            },
-            timeout=_REQUEST_TIMEOUT,
+        body = await self._token_request(
+            {"grant_type": "password", "username": username, "password": password}
         )
         await self._update_token(body)
 
@@ -330,27 +530,53 @@ class BeurerCosyNight:
         raise last_error  # type: ignore[misc]
 
     async def authenticate(self, username: str, password: str) -> None:
-        """Authenticate and store credentials for future re-authentication."""
+        """Authenticate and store credentials for future re-authentication.
+
+        After a fresh password login, the registrations the official app makes
+        (account and app id) are repeated on a best-effort basis.
+        """
         self._username = username
         self._password = password
         await asyncio.to_thread(self._load_token)
         if self._token is None:
             await self._authenticate_with_password(username, password)
+            await self._register_session()
         else:
             await self._refresh_token()
 
-    @staticmethod
-    def _fix_update_key(body: dict[str, Any]) -> dict[str, Any]:
-        """Fix the API typo: rename 'requieresUpdate' to 'requiresUpdate'."""
-        body = dict(body)
-        body["requiresUpdate"] = body.pop("requieresUpdate")
-        return body
+    async def _register_session(self) -> None:
+        """Register the account and app id like the official app does at login.
+
+        Failures are ignored: accounts that are already registered may be
+        answered with an error, and the data endpoints work regardless.
+        """
+        for url, payload in (
+            (_API_URL + "/api/v2/Account/Register", None),
+            (
+                _SSO_URL + "/api/v2/accounts/registerapp",
+                {"app": _APP_ID, "newsletter": False},
+            ),
+        ):
+            try:
+                await self._client.post(
+                    url,
+                    json=payload,
+                    headers=self._auth_headers(),
+                    timeout=_REQUEST_TIMEOUT,
+                )
+            except Exception as err:  # noqa: BLE001 - best effort only
+                _LOGGER.debug("Post-login registration %s failed: %s", url, err)
 
     def _auth_headers(self) -> dict[str, str]:
-        """Build Authorization header from current token."""
+        """Build request headers (Authorization + language) from current token."""
         if self._token is None:
             raise AuthError("Not authenticated")
-        return {"Authorization": f"{self._token.token_type} {self._token.access_token}"}
+        return {
+            "Authorization": f"{self._token.token_type} {self._token.access_token}",
+            "Accept-Language": _ACCEPT_LANGUAGE,
+        }
+
+    # -- request plumbing ----------------------------------------------------
 
     async def _call_with_auth_retry(
         self, method: str, url: str, **kwargs: Any
@@ -366,34 +592,268 @@ class BeurerCosyNight:
             return await call(url, headers=self._auth_headers(), **kwargs)
         except AuthError:
             _LOGGER.debug(
-                "API returned 401 after refresh — forcing re-auth and retrying"
+                "API returned 401 after refresh - forcing re-auth and retrying"
             )
             self._token = None
             await self._refresh_token()
             return await call(url, headers=self._auth_headers(), **kwargs)
 
+    # -- devices -------------------------------------------------------------
+
+    @staticmethod
+    def _fix_update_key(body: dict[str, Any]) -> dict[str, Any]:
+        """Fix the API typo: rename 'requieresUpdate' to 'requiresUpdate'."""
+        body = dict(body)
+        if "requieresUpdate" in body:
+            body["requiresUpdate"] = body.pop("requieresUpdate")
+        return body
+
+    @classmethod
+    def _to_dataclass(cls, kind: type, body: dict[str, Any]):
+        """Build ``kind`` from an API object, ignoring fields we don't know."""
+        body = cls._fix_update_key(body)
+        names = {f.name for f in dataclasses.fields(kind)}
+        try:
+            return kind(**{k: v for k, v in body.items() if k in names})
+        except TypeError as err:
+            raise ApiError(f"Unexpected {kind.__name__} response: {err}") from err
+
+    @classmethod
+    def _to_device(cls, body: dict[str, Any]) -> Device:
+        body = cls._fix_update_key(body)
+        body["deviceFirmware"] = _format_version(body.get("deviceFirmware"))
+        body["availableFirmware"] = _format_version(body.get("availableFirmware"))
+        return cls._to_dataclass(Device, body)
+
     async def get_status(self, device_id: str) -> Status:
         body = await self._call_with_auth_retry(
             "post",
-            _BASE_URL + "/api/v1/Device/GetStatus",
+            _API_URL + "/api/v2/Device/GetStatus",
             json={"id": device_id},
             timeout=_REQUEST_TIMEOUT,
         )
-        return Status(**self._fix_update_key(body))
+        return self._to_dataclass(Status, body)
 
     async def list_devices(self) -> list[Device]:
         body = await self._call_with_auth_retry(
             "get",
-            _BASE_URL + "/api/v1/Device/List",
+            _API_URL + "/api/v2/Device/List",
             timeout=_REQUEST_TIMEOUT,
         )
-        return [Device(**self._fix_update_key(d)) for d in body.get("devices", [])]
+        return [self._to_device(d) for d in body.get("devices") or []]
 
     async def quickstart(self, quickstart: Quickstart) -> Status:
         body = await self._call_with_auth_retry(
             "post",
-            _BASE_URL + "/api/v1/Device/Quickstart",
+            _API_URL + "/api/v2/Device/Quickstart",
             json=dataclasses.asdict(quickstart),
             timeout=_REQUEST_TIMEOUT,
         )
-        return Status(**self._fix_update_key(body))
+        return self._to_dataclass(Status, body)
+
+    async def set_active_device(self, device_id: str) -> None:
+        """Mark a device as the account's active device (as in the app)."""
+        await self._call_with_auth_retry(
+            "post",
+            _API_URL + "/api/v2/Device/SetActiveDevice",
+            json={"id": device_id},
+            timeout=_REQUEST_TIMEOUT,
+        )
+
+    async def rename_device(self, device_id: str, name: str) -> None:
+        await self._call_with_auth_retry(
+            "patch",
+            _API_URL + "/api/v2/Device/Edit",
+            json={"id": device_id, "name": name},
+            timeout=_REQUEST_TIMEOUT,
+        )
+
+    async def remove_device(self, device_id: str) -> None:
+        """Remove a device from the account."""
+        await self._call_with_auth_retry(
+            "patch",
+            _API_URL + "/api/v2/Device/Remove",
+            json={"id": device_id},
+            timeout=_REQUEST_TIMEOUT,
+        )
+
+    async def get_profile(self) -> dict[str, Any]:
+        """Return the account profile (email, name, registered apps)."""
+        return await self._call_with_auth_retry(
+            "get",
+            _SSO_URL + "/api/v2/accounts/getProfile",
+            timeout=_REQUEST_TIMEOUT,
+        )
+
+    # -- timetables ----------------------------------------------------------
+
+    @staticmethod
+    def _parse_settings(raw: Any, value_key: str) -> list[TimetableSetting]:
+        return [
+            TimetableSetting(
+                start=parse_api_time(item.get("beginTime")),
+                end=parse_api_time(item.get("endTime")),
+                level=int(item.get(value_key) or 0),
+            )
+            for item in raw or []
+        ]
+
+    @classmethod
+    def _parse_timetable(cls, raw: dict[str, Any]) -> Timetable:
+        device = raw.get("device") or {}
+        try:
+            return Timetable(
+                id=raw.get("id"),
+                device_id=device.get("id") or raw.get("deviceId") or "",
+                device_name=device.get("name"),
+                active=bool(raw.get("isActive")),
+                weekdays=sorted(int(d) for d in raw.get("activeWeekdays") or []),
+                body=cls._parse_settings(raw.get("bodySettings"), "bodySettingValue"),
+                feet=cls._parse_settings(raw.get("feetSettings"), "feetSettingValue"),
+            )
+        except (ValueError, TypeError) as err:
+            raise ApiError(f"Unexpected timetable response: {err}") from err
+
+    @classmethod
+    def _parse_timetables(cls, body: dict[str, Any]) -> list[Timetable]:
+        return [cls._parse_timetable(t) for t in body.get("timeTables") or []]
+
+    def _tz_fields(self) -> dict[str, Any]:
+        """Time zone offset (milliseconds) and DST flag, as sent by the app."""
+        tz = self._time_zone or datetime.datetime.now().astimezone().tzinfo
+        now = datetime.datetime.now(tz)
+        offset = now.utcoffset() or datetime.timedelta()
+        jan = datetime.datetime(now.year, 1, 1, tzinfo=tz).utcoffset()
+        jul = datetime.datetime(now.year, 7, 1, tzinfo=tz).utcoffset()
+        return {
+            "timeZoneOffset": int(offset.total_seconds() * 1000),
+            "timeZoneDst": jan != jul,
+        }
+
+    async def list_timetables(self) -> list[Timetable]:
+        """Return every timetable on the account."""
+        body = await self._call_with_auth_retry(
+            "get",
+            _API_URL + "/api/v2/Device/Timetable",
+            timeout=_REQUEST_TIMEOUT,
+        )
+        return self._parse_timetables(body)
+
+    async def list_device_timetables(self, device_id: str) -> list[Timetable]:
+        """Return the timetables of a single device."""
+        query = urlencode({"model.id": device_id})
+        body = await self._call_with_auth_retry(
+            "get",
+            f"{_API_URL}/api/v2/Device/SpecificTimeTable?{query}",
+            timeout=_REQUEST_TIMEOUT,
+        )
+        return self._parse_timetables(body)
+
+    async def save_timetable(self, timetable: Timetable) -> list[Timetable]:
+        """Create (``id`` is None) or update a timetable.
+
+        Returns all timetables on the account afterwards.
+        """
+        payload = {
+            "id": timetable.id,
+            "deviceId": timetable.device_id,
+            "activeWeekdays": sorted(timetable.weekdays),
+            "bodySettings": [
+                {
+                    "beginTime": format_api_time(s.start),
+                    "endTime": format_api_time(s.end),
+                    "bodySettingValue": s.level,
+                }
+                for s in timetable.body
+            ],
+            "feetSettings": [
+                {
+                    "beginTime": format_api_time(s.start),
+                    "endTime": format_api_time(s.end),
+                    "feetSettingValue": s.level,
+                }
+                for s in timetable.feet
+            ],
+            **self._tz_fields(),
+        }
+        body = await self._call_with_auth_retry(
+            "post",
+            _API_URL + "/api/v2/Device/Timetable",
+            json=payload,
+            timeout=_REQUEST_TIMEOUT,
+        )
+        return self._parse_timetables(body)
+
+    async def delete_timetable(self, timetable_id: str) -> list[Timetable]:
+        query = urlencode({"id": timetable_id})
+        body = await self._call_with_auth_retry(
+            "delete",
+            f"{_API_URL}/api/v2/Device/Timetable?{query}",
+            timeout=_REQUEST_TIMEOUT,
+        )
+        return self._parse_timetables(body)
+
+    async def set_timetable_active(
+        self, timetable_id: str, active: bool
+    ) -> list[Timetable]:
+        query = urlencode({"id": timetable_id, "isActive": str(active).lower()})
+        body = await self._call_with_auth_retry(
+            "patch",
+            f"{_API_URL}/api/v2/Device/Timetable?{query}",
+            timeout=_REQUEST_TIMEOUT,
+        )
+        return self._parse_timetables(body)
+
+    async def set_all_timetables_active(self, active: bool) -> list[Timetable]:
+        query = urlencode({"isActive": str(active).lower()})
+        body = await self._call_with_auth_retry(
+            "patch",
+            f"{_API_URL}/api/v2/Device/Timetable/all?{query}",
+            timeout=_REQUEST_TIMEOUT,
+        )
+        return self._parse_timetables(body)
+
+    # -- statistics ----------------------------------------------------------
+
+    async def get_metrics(
+        self, device_id: str, *, count: int = 31, skip: int = 0
+    ) -> DeviceMetrics:
+        """Return daily energy use and the electricity tariff for a device."""
+        query = urlencode({"count": count, "skip": skip})
+        body = await self._call_with_auth_retry(
+            "post",
+            f"{_API_URL}/api/v2/Device/GetMetrics?{query}",
+            json={"id": device_id},
+            timeout=_REQUEST_TIMEOUT,
+        )
+        try:
+            days = [
+                DayMetric(
+                    date=datetime.datetime.fromtimestamp(
+                        int(day["timestamp"]) / 1000, datetime.timezone.utc
+                    ),
+                    kwh=float(day.get("powerConsumption") or 0),
+                    cost=float(day.get("cost") or 0) / _MONEY_SCALE,
+                )
+                for day in body.get("dayEntries") or []
+            ]
+            bases = sorted(
+                body.get("baseValues") or [], key=lambda b: b.get("timestamp") or 0
+            )
+            price = float(bases[-1]["baseValue"]) / _MONEY_SCALE if bases else None
+        except (KeyError, TypeError, ValueError) as err:
+            raise ApiError(f"Unexpected metrics response: {err}") from err
+        days.sort(key=lambda d: d.date)
+        return DeviceMetrics(days=days, price_per_kwh=price)
+
+    async def set_price_per_kwh(self, device_id: str, price: float) -> None:
+        """Set the electricity tariff used for cost statistics."""
+        await self._call_with_auth_retry(
+            "post",
+            _API_URL + "/api/v2/Device/SetMetricsBaseValue",
+            json={"id": device_id, "baseValue": round(price * _MONEY_SCALE, 4)},
+            timeout=_REQUEST_TIMEOUT,
+        )
+
+    async def close(self) -> None:
+        """No-op - HA's shared session is managed by async_get_clientsession."""

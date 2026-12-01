@@ -15,4 +15,5 @@ def device_info_for(device: beurer_cosynight.Device) -> DeviceInfo:
         name=device.name,
         manufacturer="Beurer",
         model="CosyNight",
+        sw_version=device.deviceFirmware,
     )

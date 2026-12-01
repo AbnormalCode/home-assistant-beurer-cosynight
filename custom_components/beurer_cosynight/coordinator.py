@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import logging
 from datetime import timedelta
 
@@ -13,11 +14,22 @@ from homeassistant.helpers.update_coordinator import (
     UpdateFailed,
 )
 
-from .beurer_cosynight import ApiError, AuthError, BeurerCosyNight, Quickstart, Status
+from .beurer_cosynight import (
+    ApiError,
+    AuthError,
+    BeurerCosyNight,
+    Device,
+    DeviceMetrics,
+    Quickstart,
+    Status,
+    Timetable,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
 UPDATE_INTERVAL = timedelta(seconds=30)
+ACCOUNT_UPDATE_INTERVAL = timedelta(minutes=5)
+METRICS_UPDATE_INTERVAL = timedelta(minutes=30)
 
 
 class BeurerCosyNightCoordinator(DataUpdateCoordinator[Status]):
@@ -90,3 +102,94 @@ class BeurerCosyNightCoordinator(DataUpdateCoordinator[Status]):
             raise ConfigEntryAuthFailed("Authentication failed during polling") from err
         except ApiError as err:
             raise UpdateFailed(f"Error communicating with API: {err}") from err
+
+
+@dataclasses.dataclass
+class AccountData:
+    """Account-wide data that changes slowly: devices and their timetables."""
+
+    devices: dict[str, Device]
+    timetables: list[Timetable]
+
+
+class BeurerCosyNightAccountCoordinator(DataUpdateCoordinator[AccountData]):
+    """Coordinator for the device list (firmware info) and timetables."""
+
+    def __init__(self, hass: HomeAssistant, hub: BeurerCosyNight) -> None:
+        super().__init__(
+            hass,
+            _LOGGER,
+            name="Beurer CosyNight account",
+            update_interval=ACCOUNT_UPDATE_INTERVAL,
+        )
+        self.hub = hub
+
+    async def _async_update_data(self) -> AccountData:
+        try:
+            devices = await self.hub.list_devices()
+            timetables = await self.hub.list_timetables()
+        except AuthError as err:
+            raise ConfigEntryAuthFailed("Authentication failed during polling") from err
+        except ApiError as err:
+            raise UpdateFailed(f"Error communicating with API: {err}") from err
+        return AccountData(
+            devices={device.id: device for device in devices},
+            timetables=timetables,
+        )
+
+    async def async_call(self, func, *args, **kwargs):
+        """Run a write call against the API, then refresh the account data.
+
+        Raises:
+            HomeAssistantError: On authentication or API failure.
+        """
+        try:
+            result = await func(*args, **kwargs)
+        except AuthError as err:
+            raise HomeAssistantError("Authentication failed") from err
+        except ApiError as err:
+            raise HomeAssistantError(f"API error: {err}") from err
+        await self.async_refresh()
+        return result
+
+
+class BeurerCosyNightMetricsCoordinator(DataUpdateCoordinator[DeviceMetrics]):
+    """Coordinator for a device's energy statistics and tariff."""
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        hub: BeurerCosyNight,
+        device_id: str,
+        device_name: str,
+    ) -> None:
+        super().__init__(
+            hass,
+            _LOGGER,
+            name=f"Beurer CosyNight {device_name} statistics",
+            update_interval=METRICS_UPDATE_INTERVAL,
+        )
+        self.hub = hub
+        self.device_id = device_id
+
+    async def _async_update_data(self) -> DeviceMetrics:
+        try:
+            return await self.hub.get_metrics(self.device_id)
+        except AuthError as err:
+            raise ConfigEntryAuthFailed("Authentication failed during polling") from err
+        except ApiError as err:
+            raise UpdateFailed(f"Error communicating with API: {err}") from err
+
+    async def async_set_price(self, price: float) -> None:
+        """Set the electricity tariff and refresh the statistics.
+
+        Raises:
+            HomeAssistantError: On authentication or API failure.
+        """
+        try:
+            await self.hub.set_price_per_kwh(self.device_id, price)
+        except AuthError as err:
+            raise HomeAssistantError("Authentication failed") from err
+        except ApiError as err:
+            raise HomeAssistantError(f"API error: {err}") from err
+        await self.async_refresh()

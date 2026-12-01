@@ -16,7 +16,11 @@ from custom_components.beurer_cosynight.const import (
     TIMER_MAX_MINUTES,
     TIMER_MIN_MINUTES,
 )
-from custom_components.beurer_cosynight.number import TimerNumber, async_setup_entry
+from custom_components.beurer_cosynight.number import (
+    PriceNumber,
+    TimerNumber,
+    async_setup_entry,
+)
 
 from .conftest import MOCK_DEVICE_ID, MOCK_DEVICE_NAME
 
@@ -178,6 +182,8 @@ class TestAsyncSetupEntry:
             DOMAIN: {
                 "entry1": {
                     "timers": {device.id: timer},
+                    "devices": [device],
+                    "metrics_coordinators": {device.id: MagicMock()},
                 }
             }
         }
@@ -192,8 +198,9 @@ class TestAsyncSetupEntry:
 
         await async_setup_entry(mock_hass, entry, async_add_entities)
 
-        assert len(added_entities) == 1
+        assert len(added_entities) == 2
         assert added_entities[0] is timer
+        assert isinstance(added_entities[1], PriceNumber)
 
     async def test_creates_multiple_timers_for_multiple_devices(self, mock_hass):
         """Should add one TimerNumber per device."""
@@ -210,6 +217,11 @@ class TestAsyncSetupEntry:
             DOMAIN: {
                 "entry1": {
                     "timers": {"dev-a": timer_a, "dev-b": timer_b},
+                    "devices": [device_a, device_b],
+                    "metrics_coordinators": {
+                        "dev-a": MagicMock(),
+                        "dev-b": MagicMock(),
+                    },
                 }
             }
         }
@@ -224,5 +236,5 @@ class TestAsyncSetupEntry:
 
         await async_setup_entry(mock_hass, entry, async_add_entities)
 
-        assert len(added_entities) == 2
-        assert set(added_entities) == {timer_a, timer_b}
+        assert len(added_entities) == 4
+        assert {timer_a, timer_b} <= set(added_entities)

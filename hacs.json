@@ -1,5 +1,5 @@
 {
   "name": "Beurer CosyNight",
-  "domains": ["button", "number", "select", "sensor"],
+  "domains": ["binary_sensor", "button", "number", "select", "sensor", "switch"],
   "render_readme": true
 }
