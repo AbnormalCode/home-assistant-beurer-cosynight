@@ -133,3 +133,94 @@ def test_three_timers_stack_on_the_lighter_side():
 def test_single_timer_is_unchanged():
     layout = build_layout(BOTH_SIDES, [timer("Timer")])
     assert layout["timerRows"] == [["Timer", None]]
+
+
+EDITOR_HARNESS = r"""
+const fs = require("fs");
+const vm = require("vm");
+const defined = {};
+class HTMLElement {}
+class CustomEvent {
+  constructor(type, init) { this.type = type; this.detail = init && init.detail; }
+}
+const sandbox = {
+  HTMLElement,
+  CustomEvent,
+  customElements: { get: (n) => defined[n], define: (n, c) => { defined[n] = c; } },
+  window: {},
+  document: { createElement: () => ({}) },
+  console,
+};
+sandbox.window = sandbox;
+vm.createContext(sandbox);
+vm.runInContext(fs.readFileSync(process.argv[1], "utf8"), sandbox);
+
+const input = JSON.parse(process.argv[2]);
+const Editor = defined["beurer-cosynight-card-editor"];
+const editor = Object.create(Editor.prototype);
+const elements = {};
+const events = [];
+const element = (sel) => {
+  if (!elements[sel]) {
+    elements[sel] = { innerHTML: "", value: "", addEventListener() {}, getAttribute() { return "0"; } };
+  }
+  return elements[sel];
+};
+editor.querySelector = element;
+editor.querySelectorAll = () => [];
+editor.dispatchEvent = (event) => events.push(event);
+
+editor.setConfig(input.config);              // full editor render
+Object.entries(input.values || {}).forEach(([sel, value]) => { element(sel).value = value; });
+if (input.action === "add-timer") editor._addTimer();
+else editor._updateConfig();
+
+console.log(JSON.stringify({
+  timersHtml: element("#timers-container").innerHTML,
+  saved: events.length ? events[events.length - 1].detail.config : null,
+}));
+"""
+
+
+def run_editor(config, values=None, action="update") -> dict:
+    payload = {"config": config, "values": values or {}, "action": action}
+    result = subprocess.run(
+        ["node", "-e", EDITOR_HARNESS, str(CARD), json.dumps(payload)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)
+
+
+EDITOR_CONFIG = {
+    "zones": BOTH_SIDES,
+    "timers": [
+        {"name": "Left Side", "timer_entity": "number.a"},
+        {"name": "Timer", "timer_entity": "number.b", "side": "right"},
+    ],
+}
+
+
+def test_editor_renders_a_side_dropdown_per_timer():
+    """Regression: the editor called a method that only the card has."""
+    html = run_editor(EDITOR_CONFIG)["timersHtml"]
+    assert html.count('class="timer-side"') == 2
+    assert '<option value="right" selected>' in html
+    assert '<option value="" selected>' in html  # first timer is on Auto
+
+
+def test_editor_saves_the_chosen_side():
+    saved = run_editor(
+        EDITOR_CONFIG,
+        {'.timer-side[data-idx="0"]': "", '.timer-side[data-idx="1"]': "left"},
+    )["saved"]
+    assert "side" not in saved["timers"][0]
+    assert saved["timers"][1]["side"] == "left"
+
+
+def test_editor_add_timer_row_works():
+    saved = run_editor(EDITOR_CONFIG, action="add-timer")["saved"]
+    assert len(saved["timers"]) == 3
+    assert saved["timers"][2]["name"] == "Timer"
