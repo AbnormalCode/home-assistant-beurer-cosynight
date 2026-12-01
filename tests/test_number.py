@@ -51,9 +51,9 @@ class TestTimerNumber:
         assert timer.native_min_value == 1
 
     def test_native_max_value(self, timer):
-        """Maximum value should be TIMER_MAX_MINUTES (240)."""
+        """Maximum value should be TIMER_MAX_MINUTES (720 = 12 hours)."""
         assert timer.native_max_value == TIMER_MAX_MINUTES
-        assert timer.native_max_value == 240
+        assert timer.native_max_value == 720
 
     def test_native_step(self, timer):
         """Step should be 1 (minute resolution)."""

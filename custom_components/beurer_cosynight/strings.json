@@ -33,9 +33,10 @@
     "step": {
       "init": {
         "title": "Beurer CosyNight options",
-        "description": "How often to ask the Beurer cloud for each device's status. Longer intervals are kinder to Beurer's servers; changes you make here (zones, timer, stop) always update immediately.",
+        "description": "How often to ask the Beurer cloud for each device's status. While a device is heating (or just after you send a command) it is polled every 'heating' interval, or faster for the first five minutes after a command; otherwise every 'idle' interval. Longer intervals are kinder to Beurer's servers. Changes you make here (zones, timer, stop) always update immediately. Heating started from the Beurer app is noticed at the next idle poll.",
         "data": {
-          "scan_interval": "Status poll interval (seconds)"
+          "scan_interval": "Poll interval while heating (seconds)",
+          "idle_scan_interval": "Poll interval while idle (seconds)"
         }
       }
     }

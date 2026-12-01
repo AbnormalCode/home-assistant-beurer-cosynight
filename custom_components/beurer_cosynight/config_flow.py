@@ -17,7 +17,9 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .beurer_cosynight import AiohttpClient, ApiError, AuthError, BeurerCosyNight
 from .const import (
+    CONF_IDLE_SCAN_INTERVAL,
     CONF_SCAN_INTERVAL,
+    DEFAULT_IDLE_SCAN_INTERVAL,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
     MAX_SCAN_INTERVAL,
@@ -46,12 +48,16 @@ class BeurerCosyNightOptionsFlow(OptionsFlow):
         current = self.config_entry.options.get(
             CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL
         )
+        current_idle = self.config_entry.options.get(
+            CONF_IDLE_SCAN_INTERVAL, DEFAULT_IDLE_SCAN_INTERVAL
+        )
+        interval = vol.All(
+            vol.Coerce(int), vol.Range(min=MIN_SCAN_INTERVAL, max=MAX_SCAN_INTERVAL)
+        )
         schema = vol.Schema(
             {
-                vol.Required(CONF_SCAN_INTERVAL, default=current): vol.All(
-                    vol.Coerce(int),
-                    vol.Range(min=MIN_SCAN_INTERVAL, max=MAX_SCAN_INTERVAL),
-                )
+                vol.Required(CONF_SCAN_INTERVAL, default=current): interval,
+                vol.Required(CONF_IDLE_SCAN_INTERVAL, default=current_idle): interval,
             }
         )
         return self.async_show_form(step_id="init", data_schema=schema)

@@ -6,6 +6,7 @@ import asyncio
 import dataclasses
 import logging
 import random
+import time
 from datetime import timedelta
 
 from homeassistant.core import HomeAssistant
@@ -15,7 +16,14 @@ from homeassistant.helpers.update_coordinator import (
     UpdateFailed,
 )
 
-from .const import DEFAULT_SCAN_INTERVAL
+from .const import (
+    COMMAND_FAST_INTERVAL,
+    COMMAND_FAST_WINDOW,
+    COMMAND_MEDIUM_INTERVAL,
+    COMMAND_MEDIUM_WINDOW,
+    DEFAULT_IDLE_SCAN_INTERVAL,
+    DEFAULT_SCAN_INTERVAL,
+)
 from .beurer_cosynight import (
     ApiError,
     AuthError,
@@ -30,6 +38,7 @@ from .beurer_cosynight import (
 _LOGGER = logging.getLogger(__name__)
 
 UPDATE_INTERVAL = timedelta(seconds=DEFAULT_SCAN_INTERVAL)
+IDLE_UPDATE_INTERVAL = timedelta(seconds=DEFAULT_IDLE_SCAN_INTERVAL)
 # Each poll is scheduled this fraction earlier/later at random so that many
 # installs (and the coordinators of one install) don't hit the API in lockstep.
 JITTER = 0.1
@@ -47,6 +56,12 @@ def apply_jitter(coordinator: DataUpdateCoordinator, base: timedelta | None) -> 
 class BeurerCosyNightCoordinator(DataUpdateCoordinator[Status]):
     """Coordinator to fetch device status from Beurer CosyNight API."""
 
+    # Defaults, overridden per instance in __init__.
+    active_interval: timedelta = UPDATE_INTERVAL
+    idle_interval: timedelta = IDLE_UPDATE_INTERVAL
+    base_interval: timedelta = IDLE_UPDATE_INTERVAL
+    last_command_at: float | None = None
+
     def __init__(
         self,
         hass: HomeAssistant,
@@ -54,6 +69,7 @@ class BeurerCosyNightCoordinator(DataUpdateCoordinator[Status]):
         device_id: str,
         device_name: str,
         update_interval: timedelta = UPDATE_INTERVAL,
+        idle_interval: timedelta = IDLE_UPDATE_INTERVAL,
     ) -> None:
         super().__init__(
             hass,
@@ -63,7 +79,11 @@ class BeurerCosyNightCoordinator(DataUpdateCoordinator[Status]):
         )
         self.hub = hub
         self.device_id = device_id
-        self.base_interval = update_interval
+        self.active_interval = update_interval
+        # Idle polling is never faster than active polling.
+        self.idle_interval = max(idle_interval, update_interval)
+        self.base_interval = self.idle_interval
+        self.last_command_at = None
         self.quickstart_lock = asyncio.Lock()
 
     async def execute_quickstart(self, quickstart: Quickstart) -> None:
@@ -106,17 +126,52 @@ class BeurerCosyNightCoordinator(DataUpdateCoordinator[Status]):
             raise HomeAssistantError("Authentication failed") from err
         except ApiError as err:
             raise HomeAssistantError(f"API error: {err}") from err
+        self.last_command_at = time.monotonic()
+        self.adapt_interval(status)
         self.async_set_updated_data(status)
+
+    @staticmethod
+    def is_heating(status: Status) -> bool:
+        """Whether the device is heating (a zone is on or a timer is running)."""
+        return bool(status.bodySetting or status.feetSetting or status.timer)
+
+    def _next_base_interval(self, status: Status) -> timedelta:
+        """Choose how long to wait before the next poll.
+
+        Idle devices are polled rarely. While heating, or just after a command
+        from Home Assistant, polling is quicker: 15 s for the first minute
+        after a command, then 30 s until five minutes have passed, then the
+        normal active interval. The quick steps never exceed the active
+        interval the user configured.
+        """
+        if self.last_command_at is not None:
+            since = time.monotonic() - self.last_command_at
+            if since < COMMAND_FAST_WINDOW:
+                return min(self.active_interval, timedelta(seconds=COMMAND_FAST_INTERVAL))
+            if since < COMMAND_MEDIUM_WINDOW:
+                return min(
+                    self.active_interval, timedelta(seconds=COMMAND_MEDIUM_INTERVAL)
+                )
+        if self.is_heating(status):
+            return self.active_interval
+        return self.idle_interval
+
+    def adapt_interval(self, status: Status) -> None:
+        """Pick (and jitter) the delay before the next scheduled poll."""
+        self.base_interval = self._next_base_interval(status)
+        apply_jitter(self, self.base_interval)
 
     async def _async_update_data(self) -> Status:
         """Fetch device status from API."""
         apply_jitter(self, getattr(self, "base_interval", None))
         try:
-            return await self.hub.get_status(self.device_id)
+            status = await self.hub.get_status(self.device_id)
         except AuthError as err:
             raise ConfigEntryAuthFailed("Authentication failed during polling") from err
         except ApiError as err:
             raise UpdateFailed(f"Error communicating with API: {err}") from err
+        self.adapt_interval(status)
+        return status
 
 
 @dataclasses.dataclass

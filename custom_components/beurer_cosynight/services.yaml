@@ -31,12 +31,12 @@ quickstart:
           step: 1
     timer:
       name: Timer
-      description: Session duration in minutes (1-240). Defaults to 60 if omitted.
+      description: Session duration in minutes (1-720). Defaults to 60 if omitted.
       required: false
       selector:
         number:
           min: 1
-          max: 240
+          max: 720
           step: 1
           unit_of_measurement: min
 

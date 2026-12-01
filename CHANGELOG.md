@@ -3,6 +3,17 @@
 This fork tracks upstream (damonkohler/home-assistant-beurer-cosynight) and adds
 a bundled Lovelace card.
 
+## [3.0.1] - 2026-12-01
+
+### Changed
+
+- **Adaptive polling:** idle devices are polled every 5 minutes (configurable),
+  heating devices every 60 seconds, and for five minutes after a command from
+  Home Assistant polling steps up to 15 s then 30 s to confirm it took effect.
+  The options now have separate heating and idle intervals (30-3600 s).
+- The timer now goes up to 12 hours (720 minutes, was 240), matching what the
+  device supports. The card's duration presets include 12 hours.
+
 ## [3.0.0] - 2026-12-01
 
 Support for the Beurer CosyNight app 1.8.0 backend. **Beurer retired the old

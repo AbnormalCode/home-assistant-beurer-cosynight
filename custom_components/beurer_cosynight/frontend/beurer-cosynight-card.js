@@ -1,5 +1,5 @@
 const BEURER_ROW_ORDER = ["body", "feet"];
-const BEURER_TIMER_PRESET_MINUTES = [15, 30, 45, 60, 90, 120, 180, 240, 300, 360, 480, 600];
+const BEURER_TIMER_PRESET_MINUTES = [15, 30, 45, 60, 90, 120, 180, 240, 300, 360, 480, 600, 720];
 
 class BeurerCosyNightCard extends HTMLElement {
   setConfig(config) {
