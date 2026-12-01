@@ -14,8 +14,10 @@ import datetime
 import json
 import logging
 import os
+import random
 import re
 import time
+from email.utils import parsedate_to_datetime
 from typing import Any, Protocol, runtime_checkable
 from urllib.parse import urlencode
 
@@ -34,6 +36,12 @@ _REQUEST_TIMEOUT = 10
 _REFRESH_THRESHOLD = 0.8  # Refresh when 80% of token lifetime has elapsed
 _PASSWORD_AUTH_RETRIES = 2
 _PASSWORD_AUTH_BACKOFF = 2.0  # Seconds, doubles each retry
+# Back-off after HTTP 429 / 5xx replies: without a Retry-After header, wait
+# 30 s, then double on each consecutive failure up to 15 minutes.
+_BACKOFF_BASE = 30.0
+_BACKOFF_MAX = 900.0
+_RETRY_AFTER_MAX = 3600.0  # Never honour a Retry-After longer than an hour
+_BACKOFF_JITTER = 0.1  # +/-10% so several installs don't retry in lockstep
 # The API reports monetary values (tariff, costs) in hundredths of a currency unit.
 _MONEY_SCALE = 100
 _LOGGER = logging.getLogger(__name__)
@@ -58,9 +66,16 @@ class AuthError(BeurerCosyNightError):
 class ApiError(BeurerCosyNightError):
     """API communication error."""
 
-    def __init__(self, message: str = "", *, status: int | None = None) -> None:
+    def __init__(
+        self,
+        message: str = "",
+        *,
+        status: int | None = None,
+        retry_after: float | None = None,
+    ) -> None:
         super().__init__(message)
         self.status = status
+        self.retry_after = retry_after  # Seconds the server asked us to wait
 
 
 # ---------------------------------------------------------------------------
@@ -110,6 +125,25 @@ class HttpClient(Protocol):
     async def close(self) -> None: ...
 
 
+def _parse_retry_after(headers: Any) -> float | None:
+    """Read a ``Retry-After`` header (delay in seconds or an HTTP date)."""
+    try:
+        value = headers.get("Retry-After") if headers else None
+    except AttributeError:
+        return None
+    if not value:
+        return None
+    try:
+        seconds = float(value)
+    except (TypeError, ValueError):
+        try:
+            when = parsedate_to_datetime(str(value))
+            seconds = (when - datetime.datetime.now(when.tzinfo)).total_seconds()
+        except (TypeError, ValueError):
+            return None
+    return max(0.0, min(seconds, _RETRY_AFTER_MAX))
+
+
 # ---------------------------------------------------------------------------
 # AiohttpClient - production implementation
 # ---------------------------------------------------------------------------
@@ -140,6 +174,9 @@ class AiohttpClient:
                     raise ApiError(
                         f"HTTP {resp.status}{await self._error_detail(resp)}",
                         status=resp.status,
+                        retry_after=_parse_retry_after(
+                            getattr(resp, "headers", None)
+                        ),
                     )
                 text = await resp.text()
                 if not text.strip():
@@ -365,6 +402,8 @@ class BeurerCosyNight:
         self._password = password
         self._time_zone = time_zone
         self._refresh_lock = asyncio.Lock()
+        self._blocked_until = 0.0  # time.monotonic() before which we stay quiet
+        self._failures = 0  # Consecutive 429 / 5xx replies
 
     # -- token persistence ---------------------------------------------------
 
@@ -433,6 +472,40 @@ class BeurerCosyNight:
         elapsed = time.time() - self._token.issued_at
         return elapsed >= self._token.expires_in * _REFRESH_THRESHOLD
 
+    # -- rate limiting / back-off ---------------------------------------------
+
+    def _backoff_remaining(self) -> float:
+        """Seconds left before requests may be sent again (0 if clear)."""
+        return max(0.0, self._blocked_until - time.monotonic())
+
+    def _check_backoff(self) -> None:
+        """Fail fast, without touching the network, while backing off."""
+        remaining = self._backoff_remaining()
+        if remaining > 0:
+            raise ApiError(
+                f"Backing off for {remaining:.0f}s after the server asked us to slow down",
+                status=429,
+                retry_after=remaining,
+            )
+
+    def _note_failure(self, err: ApiError) -> None:
+        """Start (or extend) a back-off after a 429 or 5xx reply."""
+        if err.status != 429 and not (err.status and err.status >= 500):
+            return
+        self._failures += 1
+        delay = err.retry_after
+        if delay is None:
+            delay = min(_BACKOFF_BASE * 2 ** (self._failures - 1), _BACKOFF_MAX)
+        delay *= 1 + random.uniform(0, _BACKOFF_JITTER)
+        self._blocked_until = max(self._blocked_until, time.monotonic() + delay)
+        _LOGGER.warning(
+            "Beurer API replied HTTP %s; pausing requests for %.0fs", err.status, delay
+        )
+
+    def _note_success(self) -> None:
+        self._failures = 0
+        self._blocked_until = 0.0
+
     # -- authentication ------------------------------------------------------
 
     async def _token_request(self, form: dict[str, str]) -> dict[str, Any]:
@@ -444,18 +517,22 @@ class BeurerCosyNight:
             "scope": _SCOPE,
             "version": _TOKEN_VERSION,
         }
+        self._check_backoff()
         try:
-            return await self._client.post(
+            body = await self._client.post(
                 _SSO_URL + "/connect/token",
                 data=payload,
                 headers={"Accept-Language": _ACCEPT_LANGUAGE},
                 timeout=_REQUEST_TIMEOUT,
             )
         except ApiError as err:
+            self._note_failure(err)
             # OIDC reports bad credentials / dead refresh tokens as HTTP 400.
             if err.status == 400:
                 raise AuthError(str(err)) from err
             raise
+        self._note_success()
+        return body
 
     async def _refresh_token(self) -> None:
         """Refresh the access token with asyncio.Lock to prevent concurrent refresh."""
@@ -518,6 +595,8 @@ class BeurerCosyNight:
                 return
             except (AuthError, ApiError) as err:
                 last_error = err
+                if self._backoff_remaining() > 0:
+                    break  # The server asked us to slow down: don't retry now
                 if attempt < _PASSWORD_AUTH_RETRIES:
                     _LOGGER.info(
                         "Password auth attempt %d failed (%s), retrying in %.1fs",
@@ -579,24 +658,36 @@ class BeurerCosyNight:
     # -- request plumbing ----------------------------------------------------
 
     async def _call_with_auth_retry(
-        self, method: str, url: str, **kwargs: Any
+        self, method: str, url: str, *, read: bool = False, **kwargs: Any
     ) -> dict[str, Any]:
         """Call an API endpoint, retrying once on 401 (TOCTOU race protection).
 
         If the token expired between _refresh_token() and the actual API call,
         force a full refresh and retry the request once.
+
+        ``read`` marks polling-style requests: they are skipped locally while
+        we are backing off after a 429/5xx. Commands (``read=False``) are
+        always attempted, so a stop request is never held back by polling.
         """
+        if read:
+            self._check_backoff()
         await self._refresh_token()
         call = getattr(self._client, method)
         try:
-            return await call(url, headers=self._auth_headers(), **kwargs)
-        except AuthError:
-            _LOGGER.debug(
-                "API returned 401 after refresh - forcing re-auth and retrying"
-            )
-            self._token = None
-            await self._refresh_token()
-            return await call(url, headers=self._auth_headers(), **kwargs)
+            try:
+                body = await call(url, headers=self._auth_headers(), **kwargs)
+            except AuthError:
+                _LOGGER.debug(
+                    "API returned 401 after refresh - forcing re-auth and retrying"
+                )
+                self._token = None
+                await self._refresh_token()
+                body = await call(url, headers=self._auth_headers(), **kwargs)
+        except ApiError as err:
+            self._note_failure(err)
+            raise
+        self._note_success()
+        return body
 
     # -- devices -------------------------------------------------------------
 
@@ -630,6 +721,7 @@ class BeurerCosyNight:
             "post",
             _API_URL + "/api/v2/Device/GetStatus",
             json={"id": device_id},
+            read=True,
             timeout=_REQUEST_TIMEOUT,
         )
         return self._to_dataclass(Status, body)
@@ -638,6 +730,7 @@ class BeurerCosyNight:
         body = await self._call_with_auth_retry(
             "get",
             _API_URL + "/api/v2/Device/List",
+            read=True,
             timeout=_REQUEST_TIMEOUT,
         )
         return [self._to_device(d) for d in body.get("devices") or []]
@@ -682,6 +775,7 @@ class BeurerCosyNight:
         return await self._call_with_auth_retry(
             "get",
             _SSO_URL + "/api/v2/accounts/getProfile",
+            read=True,
             timeout=_REQUEST_TIMEOUT,
         )
 
@@ -735,6 +829,7 @@ class BeurerCosyNight:
         body = await self._call_with_auth_retry(
             "get",
             _API_URL + "/api/v2/Device/Timetable",
+            read=True,
             timeout=_REQUEST_TIMEOUT,
         )
         return self._parse_timetables(body)
@@ -745,6 +840,7 @@ class BeurerCosyNight:
         body = await self._call_with_auth_retry(
             "get",
             f"{_API_URL}/api/v2/Device/SpecificTimeTable?{query}",
+            read=True,
             timeout=_REQUEST_TIMEOUT,
         )
         return self._parse_timetables(body)
@@ -824,6 +920,7 @@ class BeurerCosyNight:
             "post",
             f"{_API_URL}/api/v2/Device/GetMetrics?{query}",
             json={"id": device_id},
+            read=True,
             timeout=_REQUEST_TIMEOUT,
         )
         try:

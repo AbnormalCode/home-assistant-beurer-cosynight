@@ -38,6 +38,15 @@ Setup is done entirely through the Home Assistant UI. No YAML configuration is r
 2. Search for **Beurer CosyNight**
 3. Enter your Beurer account email and password
 
+### Polling and rate limiting
+
+The Beurer cloud has no push channel for Home Assistant, so the integration polls it. To be kind to Beurer's servers:
+
+- Device status is polled every **60 seconds** by default. Change it under **Settings → Devices & services → Beurer CosyNight → Configure** (30–3600 s). Changes you make from Home Assistant (zones, timer, stop) update immediately regardless.
+- Schedules and firmware are refreshed every 5 minutes and statistics every 30 minutes.
+- Every poll is scheduled ±10% early or late at random, so installs don't hit the servers in lockstep.
+- If Beurer replies HTTP 429 or a 5xx error, polling pauses: for the `Retry-After` time if the server gives one (at most an hour), otherwise 30 s doubling up to 15 minutes. Heating commands (zones, timer, stop) are still sent during a pause, and a successful reply ends it.
+
 ### Re-authentication
 
 If your Beurer account credentials change or expire, the integration detects the authentication failure and prompts you to re-authenticate:

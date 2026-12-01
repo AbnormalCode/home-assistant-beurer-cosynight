@@ -31,9 +31,9 @@ from .conftest import MOCK_DEVICE_ID, MOCK_DEVICE_NAME
 class TestCoordinatorWiring:
     """Test coordinator correctly delegates to hub."""
 
-    def test_update_interval_is_30_seconds(self):
-        """Coordinator should poll every 30 seconds."""
-        assert UPDATE_INTERVAL.total_seconds() == 30
+    def test_default_update_interval_is_60_seconds(self):
+        """Coordinator should poll every 60 seconds by default."""
+        assert UPDATE_INTERVAL.total_seconds() == 60
 
     async def test_async_update_data_calls_get_status(self, mock_hass, mock_status):
         """_async_update_data should await hub.get_status directly."""

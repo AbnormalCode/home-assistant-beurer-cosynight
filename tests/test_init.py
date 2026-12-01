@@ -46,6 +46,7 @@ def mock_entry():
     """Return a mock config entry."""
     entry = MagicMock()
     entry.data = {"username": MOCK_USERNAME, "password": MOCK_PASSWORD}
+    entry.options = {}
     entry.entry_id = MOCK_ENTRY_ID
     return entry
 

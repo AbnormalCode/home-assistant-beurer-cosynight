@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+from datetime import timedelta
 from pathlib import Path
 
 import voluptuous as vol
@@ -40,6 +41,8 @@ from .beurer_cosynight import (
     TimetableSetting,
 )
 from .const import (
+    CONF_SCAN_INTERVAL,
+    DEFAULT_SCAN_INTERVAL,
     DOMAIN,
     SECONDS_PER_MINUTE,
     SERVICE_DELETE_TIMETABLE,
@@ -301,9 +304,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if not devices:
         _LOGGER.warning("No Beurer CosyNight devices found")
 
+    poll_interval = timedelta(
+        seconds=entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
+    )
     coordinators: dict[str, BeurerCosyNightCoordinator] = {}
     for device in devices:
-        coordinator = BeurerCosyNightCoordinator(hass, hub, device.id, device.name)
+        coordinator = BeurerCosyNightCoordinator(
+            hass, hub, device.id, device.name, update_interval=poll_interval
+        )
         await coordinator.async_config_entry_first_refresh()
         coordinators[device.id] = coordinator
 
@@ -335,8 +343,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
     _async_register_services(hass)
+    entry.async_on_unload(entry.add_update_listener(_async_options_updated))
 
     return True
+
+
+async def _async_options_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Reload the entry so a changed poll interval takes effect."""
+    await hass.config_entries.async_reload(entry.entry_id)
 
 
 def _beurer_device_id(hass: HomeAssistant, registry_id: str) -> str:

@@ -210,3 +210,23 @@ async def test_unload_removes_services(setup):
     await hass.async_block_till_done()
     for service in ("quickstart", "set_timetable", "remove_device"):
         assert not hass.services.has_service(DOMAIN, service)
+
+
+async def test_poll_interval_option_end_to_end(setup):
+    """Default is 60 s; changing the option reloads with the new interval."""
+    from datetime import timedelta
+
+    hass, hub, entry = setup
+    coordinator = hass.data[DOMAIN][entry.entry_id]["coordinators"][MOCK_DEVICE_ID]
+    assert coordinator.base_interval == timedelta(seconds=60)
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert result["type"] == "form"
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"scan_interval": 300}
+    )
+    assert result["type"] == "create_entry"
+    await hass.async_block_till_done()
+
+    coordinator = hass.data[DOMAIN][entry.entry_id]["coordinators"][MOCK_DEVICE_ID]
+    assert coordinator.base_interval == timedelta(seconds=300)

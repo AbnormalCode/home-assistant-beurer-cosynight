@@ -17,3 +17,8 @@ SERVICE_SET_ALL_TIMETABLES_ACTIVE = "set_all_timetables_active"
 SERVICE_RENAME_DEVICE = "rename_device"
 SERVICE_SET_ACTIVE_DEVICE = "set_active_device"
 SERVICE_REMOVE_DEVICE = "remove_device"
+
+CONF_SCAN_INTERVAL = "scan_interval"
+DEFAULT_SCAN_INTERVAL = 60  # Seconds between device status polls
+MIN_SCAN_INTERVAL = 30
+MAX_SCAN_INTERVAL = 3600

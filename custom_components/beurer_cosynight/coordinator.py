@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import logging
+import random
 from datetime import timedelta
 
 from homeassistant.core import HomeAssistant
@@ -14,6 +15,7 @@ from homeassistant.helpers.update_coordinator import (
     UpdateFailed,
 )
 
+from .const import DEFAULT_SCAN_INTERVAL
 from .beurer_cosynight import (
     ApiError,
     AuthError,
@@ -27,9 +29,19 @@ from .beurer_cosynight import (
 
 _LOGGER = logging.getLogger(__name__)
 
-UPDATE_INTERVAL = timedelta(seconds=30)
+UPDATE_INTERVAL = timedelta(seconds=DEFAULT_SCAN_INTERVAL)
+# Each poll is scheduled this fraction earlier/later at random so that many
+# installs (and the coordinators of one install) don't hit the API in lockstep.
+JITTER = 0.1
 ACCOUNT_UPDATE_INTERVAL = timedelta(minutes=5)
 METRICS_UPDATE_INTERVAL = timedelta(minutes=30)
+
+
+def apply_jitter(coordinator: DataUpdateCoordinator, base: timedelta | None) -> None:
+    """Randomise the delay before the next scheduled refresh by +/-JITTER."""
+    if base is None:
+        return
+    coordinator.update_interval = base * (1 + random.uniform(-JITTER, JITTER))
 
 
 class BeurerCosyNightCoordinator(DataUpdateCoordinator[Status]):
@@ -41,15 +53,17 @@ class BeurerCosyNightCoordinator(DataUpdateCoordinator[Status]):
         hub: BeurerCosyNight,
         device_id: str,
         device_name: str,
+        update_interval: timedelta = UPDATE_INTERVAL,
     ) -> None:
         super().__init__(
             hass,
             _LOGGER,
             name=f"Beurer CosyNight {device_name}",
-            update_interval=UPDATE_INTERVAL,
+            update_interval=update_interval,
         )
         self.hub = hub
         self.device_id = device_id
+        self.base_interval = update_interval
         self.quickstart_lock = asyncio.Lock()
 
     async def execute_quickstart(self, quickstart: Quickstart) -> None:
@@ -96,6 +110,7 @@ class BeurerCosyNightCoordinator(DataUpdateCoordinator[Status]):
 
     async def _async_update_data(self) -> Status:
         """Fetch device status from API."""
+        apply_jitter(self, getattr(self, "base_interval", None))
         try:
             return await self.hub.get_status(self.device_id)
         except AuthError as err:
@@ -123,8 +138,10 @@ class BeurerCosyNightAccountCoordinator(DataUpdateCoordinator[AccountData]):
             update_interval=ACCOUNT_UPDATE_INTERVAL,
         )
         self.hub = hub
+        self.base_interval = ACCOUNT_UPDATE_INTERVAL
 
     async def _async_update_data(self) -> AccountData:
+        apply_jitter(self, getattr(self, "base_interval", None))
         try:
             devices = await self.hub.list_devices()
             timetables = await self.hub.list_timetables()
@@ -171,8 +188,10 @@ class BeurerCosyNightMetricsCoordinator(DataUpdateCoordinator[DeviceMetrics]):
         )
         self.hub = hub
         self.device_id = device_id
+        self.base_interval = METRICS_UPDATE_INTERVAL
 
     async def _async_update_data(self) -> DeviceMetrics:
+        apply_jitter(self, getattr(self, "base_interval", None))
         try:
             return await self.hub.get_metrics(self.device_id)
         except AuthError as err:

@@ -28,5 +28,16 @@
       "reauth_successful": "Re-authentication successful.",
       "unique_id_mismatch": "The credentials belong to a different account."
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Beurer CosyNight options",
+        "description": "How often to ask the Beurer cloud for each device's status. Longer intervals are kinder to Beurer's servers; changes you make here (zones, timer, stop) always update immediately.",
+        "data": {
+          "scan_interval": "Status poll interval (seconds)"
+        }
+      }
+    }
   }
 }

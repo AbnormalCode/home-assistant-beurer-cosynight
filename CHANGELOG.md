@@ -23,6 +23,10 @@ cloud (`cosynight.azurewebsites.net`); versions before 3.0.0 no longer work.**
 
 ### Added
 
+- **Gentler polling:** the default status poll interval is now 60 s (was 30 s) and
+  can be changed in the integration options (30-3600 s). Polls are jittered by
+  +/-10%, and the client backs off on HTTP 429/5xx replies, honouring
+  `Retry-After` (otherwise 30 s doubling to 15 min). Commands are never held back.
 - **Schedules (timetables):** one switch per schedule to enable or disable it,
   plus `set_timetable`, `delete_timetable` and `set_all_timetables_active`
   services. Schedules created or removed in the Beurer app appear and disappear
