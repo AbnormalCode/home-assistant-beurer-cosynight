@@ -93,6 +93,20 @@ class BeurerCosyNightCard extends HTMLElement {
     return null;
   }
 
+  /**
+   * Which side of the bed a timer belongs to: an explicit `side` wins, then a
+   * hint in the name, then a hint in any of its entity IDs (so
+   * `number.right_side_timer` lands on the right even if it is just called
+   * "Timer").
+   */
+  _timerSide(timer) {
+    return (
+      this._detectSide(timer.side) ||
+      this._detectSide(timer.name) ||
+      this._detectSide(timer.timer_entity, timer.timer_select_entity, timer.timer_sensor_entity, timer.stop_button_entity)
+    );
+  }
+
   _sideLabel(side) {
     if (side === "left") {
       return "Left";
@@ -203,8 +217,18 @@ class BeurerCosyNightCard extends HTMLElement {
       side: this._detectSide(zone.side, zone.name, zone.entity),
     }));
 
-    const detected = ["left", "right"].filter((side) => entries.some((entry) => entry.side === side));
-    const sides = detected.length ? detected : entries.length > 1 ? ["side-1", "side-2"] : ["side-1"];
+    const timerEntries = timers.map((timer) => ({
+      timer,
+      side: this._timerSide(timer),
+    }));
+
+    // A side exists if a zone or a timer is placed on it, so a timer can open
+    // up the other side of the bed even when only one side has zones.
+    const detected = ["left", "right"].filter(
+      (side) => entries.some((entry) => entry.side === side) || timerEntries.some((entry) => entry.side === side)
+    );
+    const wantTwoSides = entries.length > 1 || timerEntries.length > 1;
+    const sides = detected.length ? detected : wantTwoSides ? ["side-1", "side-2"] : ["side-1"];
 
     let cursor = 0;
     entries.forEach((entry) => {
@@ -231,16 +255,19 @@ class BeurerCosyNightCard extends HTMLElement {
       }
     });
 
-    const timerEntries = timers.map((timer) => ({
-      timer,
-      side: this._detectSide(timer.side, timer.name),
-    }));
-
-    let timerCursor = 0;
+    // Timers without a side go to whichever side has the fewest timers so far,
+    // so a new timer never piles onto a side that already has one.
+    const timerCounts = sides.map((side) => timerEntries.filter((entry) => entry.side === side).length);
     timerEntries.forEach((entry) => {
       if (!entry.side || sides.indexOf(entry.side) === -1) {
-        entry.side = sides[timerCursor % sides.length];
-        timerCursor += 1;
+        let best = 0;
+        timerCounts.forEach((count, index) => {
+          if (count < timerCounts[best]) {
+            best = index;
+          }
+        });
+        entry.side = sides[best];
+        timerCounts[best] += 1;
       }
     });
 
@@ -1040,6 +1067,10 @@ class BeurerCosyNightCardEditor extends HTMLElement {
 
         <div style="margin-bottom: 16px;">
           <h3>Timers</h3>
+          <div style="font-size: 0.85em; opacity: 0.75; margin-bottom: 8px;">
+            Each timer sits on one side of the bed. Leave Side on Auto to place it from its name or entity IDs, or pick a side.
+            A row is only shown on the card once it has an entity.
+          </div>
           <div id="timers-container"></div>
           <button id="add-timer" style="margin-top: 8px; padding: 6px 12px;">+ Add Timer Row</button>
         </div>
@@ -1119,6 +1150,13 @@ class BeurerCosyNightCardEditor extends HTMLElement {
             <label>Name: <input type="text" class="timer-name" data-idx="${idx}" value="${timer.name || ""}" style="width: 150px; padding: 4px; margin: 0 8px;"></label>
           </div>
           <div>
+            <label>Side: <select class="timer-side" data-idx="${idx}" style="padding: 4px; margin: 0 8px;">
+              ${[["", "Auto"], ["left", "Left"], ["right", "Right"]]
+                .map(([value, label]) => `<option value="${value}"${(this._detectSide(timer.side) || "") === value ? " selected" : ""}>${label}</option>`)
+                .join("")}
+            </select></label>
+          </div>
+          <div>
             <label>Timer Duration Entity: <input type="text" class="timer-select" data-idx="${idx}" value="${timer.timer_entity || timer.timer_select_entity || ""}" style="width: 240px; padding: 4px; margin: 0 8px;" placeholder="number.left_side_timer"></label>
           </div>
           <div>
@@ -1132,7 +1170,7 @@ class BeurerCosyNightCardEditor extends HTMLElement {
       `)
       .join("");
 
-    this.querySelectorAll(".timer-name, .timer-select, .timer-sensor, .timer-stop").forEach((input) => {
+    this.querySelectorAll(".timer-name, .timer-side, .timer-select, .timer-sensor, .timer-stop").forEach((input) => {
       input.addEventListener("change", () => this._updateConfig());
     });
 
@@ -1178,12 +1216,20 @@ class BeurerCosyNightCardEditor extends HTMLElement {
       colour_style: this.querySelector(`.zone-colour-style[data-idx="${idx}"]`)?.value || this._normaliseColourStyle(zone),
     }));
 
-    const timers = this._timers.map((timer, idx) => ({
-      name: this.querySelector(`.timer-name[data-idx="${idx}"]`)?.value || timer.name || "Timer",
-      timer_entity: this.querySelector(`.timer-select[data-idx="${idx}"]`)?.value || timer.timer_entity || timer.timer_select_entity,
-      timer_sensor_entity: this.querySelector(`.timer-sensor[data-idx="${idx}"]`)?.value || timer.timer_sensor_entity,
-      stop_button_entity: this.querySelector(`.timer-stop[data-idx="${idx}"]`)?.value || timer.stop_button_entity,
-    }));
+    const timers = this._timers.map((timer, idx) => {
+      const sideInput = this.querySelector(`.timer-side[data-idx="${idx}"]`);
+      const side = sideInput ? sideInput.value : this._detectSide(timer.side) || "";
+      const next = {
+        name: this.querySelector(`.timer-name[data-idx="${idx}"]`)?.value || timer.name || "Timer",
+        timer_entity: this.querySelector(`.timer-select[data-idx="${idx}"]`)?.value || timer.timer_entity || timer.timer_select_entity,
+        timer_sensor_entity: this.querySelector(`.timer-sensor[data-idx="${idx}"]`)?.value || timer.timer_sensor_entity,
+        stop_button_entity: this.querySelector(`.timer-stop[data-idx="${idx}"]`)?.value || timer.stop_button_entity,
+      };
+      if (side) {
+        next.side = side;
+      }
+      return next;
+    });
 
     const nextConfig = {
       ...this._config,
