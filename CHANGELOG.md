@@ -21,6 +21,14 @@ cloud (`cosynight.azurewebsites.net`); versions before 3.0.0 no longer work.**
   payload no longer needs the (removed) `requieresUpdate` field.
 - The device now reports its installed firmware version to Home Assistant.
 
+### Fixed
+
+- Card: a second timer can now be placed on the other side of the bed. Timers
+  with no side hint used to start from the left again, so a "Timer" added next
+  to "Left Side" stacked on the left. They now go to the side with the fewest
+  timers, the side is also read from the timer's entity IDs, and the editor has
+  a **Side** (Auto/Left/Right) dropdown per timer.
+
 ### Added
 
 - **Gentler polling:** the default status poll interval is now 60 s (was 30 s) and

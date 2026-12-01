@@ -141,7 +141,8 @@ timers:
 
 - Each zone is placed on the bed from its config: the **side** comes from `left`/`right` in the zone name (or an explicit `side: left` / `side: right`), and the **row** comes from `colour_style` — `body` zones sit below the pillows, `feet` zones at the foot of the bed.
 - Zones with no side in their name are spread across the columns in config order.
-- Timers sit in the duvet fold at the foot of the bed, in the column of the side they control.
+- Timers sit in the duvet fold at the foot of the bed, in the column of the side they control. A timer's side comes from, in order: an explicit `side: left` / `side: right` (the **Side** dropdown in the editor), `left`/`right` in its name, then `left`/`right` in any of its entity IDs. A timer with no hint goes to the side that has the fewest timers, so a second timer lands on the other side of the bed.
+- A timer row only appears on the card once it has an entity (the editor keeps empty rows so you can fill them in).
 - `timer_entity` accepts the `number` timer entity; the card offers duration presets within the entity's own min/max. A `select` entity is still accepted (as `timer_entity` or the older `timer_select_entity`) for custom setups.
 - Set `layout: plain` if you would rather have simple tiles without the bed frame, pillows and duvet.
 
