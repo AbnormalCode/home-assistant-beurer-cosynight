@@ -4,13 +4,17 @@ from __future__ import annotations
 
 from homeassistant.components.button import ButtonEntity
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import beurer_cosynight
 from .const import DOMAIN
-from .coordinator import BeurerCosyNightCoordinator
+from .coordinator import (
+    BeurerCosyNightAccountCoordinator,
+    BeurerCosyNightCoordinator,
+)
 from .helpers import device_info_for
 
 
@@ -24,7 +28,13 @@ async def async_setup_entry(
     devices: list[beurer_cosynight.Device] = data["devices"]
     coordinators: dict[str, BeurerCosyNightCoordinator] = data["coordinators"]
 
-    async_add_entities([StopButton(coordinators[d.id], d) for d in devices])
+    account: BeurerCosyNightAccountCoordinator = data["account_coordinator"]
+
+    entities: list[ButtonEntity] = []
+    for device in devices:
+        entities.append(StopButton(coordinators[device.id], device))
+        entities.append(SetActiveButton(account, data["hub"], device))
+    async_add_entities(entities)
 
 
 class StopButton(CoordinatorEntity[BeurerCosyNightCoordinator], ButtonEntity):
@@ -53,3 +63,27 @@ class StopButton(CoordinatorEntity[BeurerCosyNightCoordinator], ButtonEntity):
             timespan=0,
         )
         await self.coordinator.execute_quickstart(qs)
+
+
+class SetActiveButton(CoordinatorEntity[BeurerCosyNightAccountCoordinator], ButtonEntity):
+    """Button to make this device the account's active device (as in the app)."""
+
+    _attr_has_entity_name = True
+    _attr_icon = "mdi:check-circle-outline"
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(
+        self,
+        coordinator: BeurerCosyNightAccountCoordinator,
+        hub: beurer_cosynight.BeurerCosyNight,
+        device: beurer_cosynight.Device,
+    ) -> None:
+        super().__init__(coordinator)
+        self._hub = hub
+        self._device = device
+        self._attr_name = "Set as active device"
+        self._attr_unique_id = f"beurer_cosynight_{device.id}_set_active"
+        self._attr_device_info = device_info_for(device)
+
+    async def async_press(self) -> None:
+        await self.coordinator.async_call(self._hub.set_active_device, self._device.id)

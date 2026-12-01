@@ -3,6 +3,42 @@
 This fork tracks upstream (damonkohler/home-assistant-beurer-cosynight) and adds
 a bundled Lovelace card.
 
+## [3.0.0] - 2026-12-01
+
+Support for the Beurer CosyNight app 1.8.0 backend. **Beurer retired the old
+cloud (`cosynight.azurewebsites.net`); versions before 3.0.0 no longer work.**
+
+### Changed
+
+- Sign-in now uses Beurer's single sign-on server (`sso.connect.beurer.com`,
+  standard OpenID Connect) and the device API moved to
+  `cosynight.connect.beurer.com/api/v2`. Existing config entries keep working:
+  the old token file is ignored and the integration signs in again with the
+  stored credentials.
+- Rejected passwords (HTTP 400 from the SSO server) are now reported as
+  authentication failures, so re-auth is offered instead of "cannot connect".
+- Responses are parsed tolerantly: unknown fields are ignored and the status
+  payload no longer needs the (removed) `requieresUpdate` field.
+- The device now reports its installed firmware version to Home Assistant.
+
+### Added
+
+- **Gentler polling:** the default status poll interval is now 60 s (was 30 s) and
+  can be changed in the integration options (30-3600 s). Polls are jittered by
+  +/-10%, and the client backs off on HTTP 429/5xx replies, honouring
+  `Retry-After` (otherwise 30 s doubling to 15 min). Commands are never held back.
+- **Schedules (timetables):** one switch per schedule to enable or disable it,
+  plus `set_timetable`, `delete_timetable` and `set_all_timetables_active`
+  services. Schedules created or removed in the Beurer app appear and disappear
+  automatically.
+- **Statistics:** latest-day and this-month energy (kWh) and cost sensors, and an
+  `Electricity tariff` number that writes the tariff used for the cost figures.
+- **Firmware:** `Firmware` sensor and `Firmware update` binary sensor (installing
+  firmware still needs the Beurer app, which uses Bluetooth).
+- **Account actions:** `Active device` binary sensor, `Set as active device`
+  button, and `set_active_device`, `rename_device` and `remove_device` services.
+- Post-login account/app registration, as the official app performs.
+
 ## [2.1.1] - 2026-10-10
 
 ### Fixed

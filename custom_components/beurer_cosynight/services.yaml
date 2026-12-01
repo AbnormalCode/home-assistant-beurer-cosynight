@@ -39,3 +39,139 @@ quickstart:
           max: 240
           step: 1
           unit_of_measurement: min
+
+set_timetable:
+  name: Set schedule
+  description: >-
+    Create a weekly heating schedule for a device, or replace an existing one
+    (pass its schedule switch as the entity). Each slot sets the body and feet
+    level for a time range.
+  fields:
+    device_id:
+      name: Device
+      description: Device to create the schedule for. Not needed when updating a schedule switch.
+      required: false
+      selector:
+        device:
+          integration: beurer_cosynight
+    entity_id:
+      name: Existing schedule
+      description: Schedule switch to update. Leave empty to create a new schedule.
+      required: false
+      selector:
+        entity:
+          integration: beurer_cosynight
+          domain: switch
+    weekdays:
+      name: Days
+      description: Days of the week the schedule applies to.
+      required: true
+      selector:
+        select:
+          multiple: true
+          options:
+            - { value: mon, label: Monday }
+            - { value: tue, label: Tuesday }
+            - { value: wed, label: Wednesday }
+            - { value: thu, label: Thursday }
+            - { value: fri, label: Friday }
+            - { value: sat, label: Saturday }
+            - { value: sun, label: Sunday }
+    slots:
+      name: Heating periods
+      description: >-
+        List of periods, each with start and end (HH:MM) and body and feet
+        levels (0-9).
+      required: true
+      example: |
+        - start: "22:00"
+          end: "23:30"
+          body: 6
+          feet: 6
+        - start: "23:30"
+          end: "06:30"
+          body: 3
+          feet: 4
+      selector:
+        object:
+    active:
+      name: Enabled
+      description: Whether the schedule is switched on. Defaults to the device's current state when updating.
+      required: false
+      selector:
+        boolean:
+
+delete_timetable:
+  name: Delete schedule
+  description: Delete a heating schedule.
+  fields:
+    entity_id:
+      name: Schedule
+      description: The schedule switch to delete.
+      required: true
+      selector:
+        entity:
+          integration: beurer_cosynight
+          domain: switch
+
+set_all_timetables_active:
+  name: Enable or disable all schedules
+  description: Switch every schedule on the account on or off in one call.
+  fields:
+    device_id:
+      name: Device
+      description: Any device on the account to target. Defaults to every configured account.
+      required: false
+      selector:
+        device:
+          integration: beurer_cosynight
+    active:
+      name: Enabled
+      description: Whether schedules should be switched on.
+      required: true
+      selector:
+        boolean:
+
+rename_device:
+  name: Rename device
+  description: Rename a device in the Beurer cloud (shown in the Beurer app too).
+  fields:
+    device_id:
+      name: Device
+      description: The device to rename.
+      required: true
+      selector:
+        device:
+          integration: beurer_cosynight
+    name:
+      name: New name
+      description: The new device name.
+      required: true
+      selector:
+        text:
+
+set_active_device:
+  name: Set active device
+  description: Make a device the account's active device in the Beurer app.
+  fields:
+    device_id:
+      name: Device
+      description: The device to activate.
+      required: true
+      selector:
+        device:
+          integration: beurer_cosynight
+
+remove_device:
+  name: Remove device
+  description: >-
+    Remove a device from the Beurer account. The device is removed from the
+    app too and has to be paired again to use it.
+  fields:
+    device_id:
+      name: Device
+      description: The device to remove.
+      required: true
+      selector:
+        device:
+          integration: beurer_cosynight

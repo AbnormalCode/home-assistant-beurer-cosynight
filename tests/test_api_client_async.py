@@ -5,44 +5,36 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import time
 
 import pytest
 
 from custom_components.beurer_cosynight.beurer_cosynight import AuthError
 from tests.conftest import FakeHttpClient
 
-# Token response as the API returns it (with dotted keys)
+# Token response as the SSO server returns it (standard OpenID Connect)
 TOKEN_RESPONSE = {
     "access_token": "test-access-token",
-    ".expires": "Mon, 01 Jan 2099 00:00:00 GMT",
-    ".issued": "Mon, 01 Jan 2024 00:00:00 GMT",
     "expires_in": 86400,
     "refresh_token": "test-refresh-token",
     "token_type": "Bearer",
-    "user_email": "test@example.com",
-    "user_id": "user-123",
 }
 
+# Tokens as persisted by the client
 EXPIRED_TOKEN = {
     "access_token": "expired-access-token",
-    "expires": "Mon, 01 Jan 2020 00:00:00 GMT",
-    "issued": "Mon, 01 Jan 2019 00:00:00 GMT",
-    "expires_in": 86400,
     "refresh_token": "old-refresh-token",
     "token_type": "Bearer",
-    "user_email": "test@example.com",
-    "user_id": "user-123",
+    "expires_in": 86400,
+    "issued_at": 1_000_000.0,
 }
 
 VALID_TOKEN = {
     "access_token": "valid-access-token",
-    "expires": "Mon, 01 Jan 2099 00:00:00 GMT",
-    "issued": "Mon, 01 Jan 2024 00:00:00 GMT",
-    "expires_in": 86400,
     "refresh_token": "valid-refresh-token",
     "token_type": "Bearer",
-    "user_email": "test@example.com",
-    "user_id": "user-123",
+    "expires_in": 10**9,
+    "issued_at": time.time(),
 }
 
 STATUS_RESPONSE = {
@@ -52,7 +44,6 @@ STATUS_RESPONSE = {
     "heartbeat": 100,
     "id": "device-123",
     "name": "My Pad",
-    "requieresUpdate": False,
     "timer": 1800,
 }
 
@@ -135,7 +126,7 @@ class TestAsyncAuthenticate:
         assert len(client.requests) >= 1
         method, url, kwargs = client.requests[0]
         assert method == "POST"
-        assert "/token" in url
+        assert url == "https://sso.connect.beurer.com/connect/token"
         assert kwargs["data"]["grant_type"] == "password"
         assert kwargs["data"]["username"] == "user@test.com"
         assert kwargs["data"]["password"] == "pass123"
@@ -309,7 +300,7 @@ class TestAsyncTokenRefreshLock:
 
         # Count how many POST requests went to /token (refresh)
         token_posts = [
-            r for r in client.requests if "/token" in r[1] and r[0] == "POST"
+            r for r in client.requests if "/connect/token" in r[1] and r[0] == "POST"
         ]
         assert len(token_posts) == 1, f"Expected 1 refresh, got {len(token_posts)}"
 
@@ -692,7 +683,6 @@ class TestAsyncTokenRefreshEdgeCases:
 
     async def test_token_before_refresh_threshold_not_refreshed(self, tmp_path):
         """Token before 80% lifetime should NOT be refreshed."""
-        import datetime
         from unittest.mock import patch
 
         from custom_components.beurer_cosynight.beurer_cosynight import (
@@ -706,35 +696,25 @@ class TestAsyncTokenRefreshEdgeCases:
             username="u",
             password="p",
         )
-        # 12-hour token: issued at 00:00, expires at 12:00
         hub._token = _Token(
             access_token="boundary-token",
-            expires="Wed, 15 Jan 2025 12:00:00 GMT",
-            issued="Wed, 15 Jan 2025 00:00:00 GMT",
-            expires_in=43200,
             refresh_token="boundary-refresh",
             token_type="Bearer",
-            user_email="test@example.com",
-            user_id="user-123",
+            expires_in=43200,  # 12 hours
+            issued_at=1_000_000.0,
         )
 
-        # At 79% of lifetime (9h 28m) — should NOT refresh
-        before_threshold = datetime.datetime(
-            2025, 1, 15, 9, 28, 0, tzinfo=datetime.timezone.utc
-        )
+        # At 79% of lifetime - should NOT refresh
         with patch(
-            "custom_components.beurer_cosynight.beurer_cosynight.datetime"
-        ) as mock_dt:
-            mock_dt.datetime.now.return_value = before_threshold
-            mock_dt.datetime.strptime = datetime.datetime.strptime
-            mock_dt.timezone = datetime.timezone
+            "custom_components.beurer_cosynight.beurer_cosynight.time.time",
+            return_value=1_000_000.0 + 43200 * 0.79,
+        ):
             await hub._refresh_token()
 
         assert hub._token.access_token == "boundary-token"
 
     async def test_token_after_refresh_threshold_is_refreshed(self, tmp_path):
         """Token past 80% lifetime should be proactively refreshed."""
-        import datetime
         from unittest.mock import patch
 
         from custom_components.beurer_cosynight.beurer_cosynight import (
@@ -749,32 +729,26 @@ class TestAsyncTokenRefreshEdgeCases:
             username="u",
             password="p",
         )
-        # 12-hour token: issued at 00:00, expires at 12:00
         hub._token = _Token(
             access_token="old-token",
-            expires="Wed, 15 Jan 2025 12:00:00 GMT",
-            issued="Wed, 15 Jan 2025 00:00:00 GMT",
-            expires_in=43200,
             refresh_token="old-refresh",
             token_type="Bearer",
-            user_email="test@example.com",
-            user_id="user-123",
+            expires_in=43200,
+            issued_at=1_000_000.0,
         )
 
-        # At 81% of lifetime (9h 43m) — should refresh proactively
-        after_threshold = datetime.datetime(
-            2025, 1, 15, 9, 43, 0, tzinfo=datetime.timezone.utc
-        )
+        # At 81% of lifetime - should refresh proactively
         with patch(
-            "custom_components.beurer_cosynight.beurer_cosynight.datetime"
-        ) as mock_dt:
-            mock_dt.datetime.now.return_value = after_threshold
-            mock_dt.datetime.strptime = datetime.datetime.strptime
-            mock_dt.timezone = datetime.timezone
+            "custom_components.beurer_cosynight.beurer_cosynight.time.time",
+            return_value=1_000_000.0 + 43200 * 0.81,
+        ):
             await hub._refresh_token()
 
-        # Token was refreshed
         assert hub._token.access_token == "test-access-token"
+        _, url, kwargs = client.requests[0]
+        assert url.endswith("/connect/token")
+        assert kwargs["data"]["grant_type"] == "refresh_token"
+        assert kwargs["data"]["refresh_token"] == "old-refresh"
 
 
 class TestAsyncGetStatusEdgeCases:

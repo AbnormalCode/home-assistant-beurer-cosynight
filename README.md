@@ -11,6 +11,9 @@ Home Assistant custom integration for controlling [Beurer CosyNight](https://www
 - Session timer, remaining-time sensor and a stop button per device
 - A bundled Lovelace card — no extra cards or resources to install
 - `quickstart` service for setting both zones in a single API call
+- Heating schedules: enable/disable, create, update and delete (same as the app)
+- Energy and cost statistics, and the electricity tariff
+- Firmware version and update-available indicators
 
 ## Installation
 
@@ -35,6 +38,15 @@ Setup is done entirely through the Home Assistant UI. No YAML configuration is r
 2. Search for **Beurer CosyNight**
 3. Enter your Beurer account email and password
 
+### Polling and rate limiting
+
+The Beurer cloud has no push channel for Home Assistant, so the integration polls it. To be kind to Beurer's servers:
+
+- Device status is polled every **60 seconds** by default. Change it under **Settings → Devices & services → Beurer CosyNight → Configure** (30–3600 s). Changes you make from Home Assistant (zones, timer, stop) update immediately regardless.
+- Schedules and firmware are refreshed every 5 minutes and statistics every 30 minutes.
+- Every poll is scheduled ±10% early or late at random, so installs don't hit the servers in lockstep.
+- If Beurer replies HTTP 429 or a 5xx error, polling pauses: for the `Retry-After` time if the server gives one (at most an hour), otherwise 30 s doubling up to 15 minutes. Heating commands (zones, timer, stop) are still sent during a pause, and a successful reply ends it.
+
 ### Re-authentication
 
 If your Beurer account credentials change or expire, the integration detects the authentication failure and prompts you to re-authenticate:
@@ -56,6 +68,14 @@ Each connected mattress pad creates the following entities, named after the devi
 | **Timer** | Number (1–240 min) | `number.left_side_timer` | Session duration in minutes. Defaults to 60. |
 | **Remaining Time** | Sensor (seconds) | `sensor.left_side_remaining_time` | Time remaining in the current heating session. |
 | **Stop** | Button | `button.left_side_stop` | Immediately stops the active heating session. |
+| **Schedule …** | Switch | `switch.left_side_schedule_mon_fri_23_00_03_00` | One per heating schedule; switches it on or off. Attributes list the days and periods. |
+| **Energy (latest day)** / **Cost (latest day)** | Sensor | `sensor.left_side_energy_latest_day` | Usage reported for the most recent day (kWh, and cost in your Home Assistant currency). |
+| **Energy (this month)** / **Cost (this month)** | Sensor | `sensor.left_side_energy_this_month` | Total for the latest month with data. |
+| **Electricity tariff** | Number (per kWh) | `number.left_side_electricity_tariff` | The price per kWh used for the cost figures. Setting it updates your Beurer account. |
+| **Firmware** | Sensor (diagnostic) | `sensor.left_side_firmware` | Installed firmware; the `available_firmware` attribute shows the latest one. |
+| **Firmware update** | Binary sensor (diagnostic) | `binary_sensor.left_side_firmware_update` | On when Beurer has a newer firmware. Install it from the Beurer app (Bluetooth). |
+| **Active device** | Binary sensor (diagnostic) | `binary_sensor.left_side_active_device` | On when this is the device selected in the Beurer app. |
+| **Set as active device** | Button (config) | `button.left_side_set_as_active_device` | Makes this the device selected in the Beurer app. |
 
 Changing a zone level or timer starts (or updates) a heating session on the device. The **Stop** button sets both zones to 0 and ends the session.
 
@@ -152,6 +172,55 @@ Start heating with explicit body and feet zone levels in a single API call. This
 ```
 
 **Why use quickstart instead of zone selects?** Calling `select.select_option` on the body and feet zones sequentially sends a separate API request for each, and the second can race with the first, overwriting the body setting. The quickstart service sets both zones in a single request. Both paths take the same per-device lock to prevent interleaving with other operations.
+
+### Schedules
+
+Schedules are the weekly heating plans from the Beurer app. Every schedule shows
+up as a switch; the switch's attributes (`timetable_id`, `weekdays`, `body`,
+`feet`) describe it.
+
+#### `beurer_cosynight.set_timetable`
+
+Creates a schedule for a device, or replaces an existing one when you pass its
+switch as `entity_id`. Each period sets the body and feet level (0–9) between
+two times; a period may run past midnight.
+
+```yaml
+action: beurer_cosynight.set_timetable
+data:
+  device_id: <device>
+  weekdays: [mon, tue, wed, thu, fri]
+  slots:
+    - { start: "22:00", end: "23:30", body: 6, feet: 6 }
+    - { start: "23:30", end: "06:30", body: 3, feet: 4 }
+  active: true            # optional
+```
+
+#### `beurer_cosynight.delete_timetable`
+
+```yaml
+action: beurer_cosynight.delete_timetable
+data:
+  entity_id: switch.left_side_schedule_mon_fri_22_00_06_30
+```
+
+#### `beurer_cosynight.set_all_timetables_active`
+
+Switches every schedule on the account on or off (`active: true | false`).
+
+### Device management
+
+| Service | Fields | Description |
+|---------|--------|-------------|
+| `beurer_cosynight.rename_device` | `device_id`, `name` | Renames the device in your Beurer account (the app shows the new name too). |
+| `beurer_cosynight.set_active_device` | `device_id` | Selects the device in the Beurer app. |
+| `beurer_cosynight.remove_device` | `device_id` | Removes the device from your Beurer account. It has to be paired again in the app to use it. |
+
+### What stays in the Beurer app
+
+Adding a new device (Wi-Fi/Bluetooth pairing) and installing firmware both need
+a Bluetooth connection to the mattress cover, so they can't be done from Home
+Assistant.
 
 ## Development
 

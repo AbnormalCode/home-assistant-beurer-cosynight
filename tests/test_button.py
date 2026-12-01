@@ -14,7 +14,11 @@ from custom_components.beurer_cosynight.beurer_cosynight import (
     Device,
     Quickstart,
 )
-from custom_components.beurer_cosynight.button import StopButton, async_setup_entry
+from custom_components.beurer_cosynight.button import (
+    SetActiveButton,
+    StopButton,
+    async_setup_entry,
+)
 from custom_components.beurer_cosynight.const import DOMAIN
 from custom_components.beurer_cosynight.coordinator import BeurerCosyNightCoordinator
 
@@ -119,6 +123,7 @@ class TestAsyncSetupEntry:
                     "hub": hub,
                     "devices": [device],
                     "coordinators": {MOCK_DEVICE_ID: coordinator},
+                    "account_coordinator": MagicMock(),
                 }
             }
         }
@@ -133,5 +138,6 @@ class TestAsyncSetupEntry:
 
         await async_setup_entry(mock_hass, entry, async_add_entities)
 
-        assert len(added_entities) == 1
+        assert len(added_entities) == 2
         assert isinstance(added_entities[0], StopButton)
+        assert isinstance(added_entities[1], SetActiveButton)
