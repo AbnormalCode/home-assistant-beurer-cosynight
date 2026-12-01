@@ -629,14 +629,14 @@ class TestQuickstartServiceSchema:
             )
 
     def test_invalid_timer_above_max_rejects(self, schema):
-        """Timer value 241 (above maximum 240) should be rejected."""
+        """Timer value above the 720 minute maximum should be rejected."""
         with pytest.raises(vol.Invalid):
             schema(
                 {
                     "device_id": "dev-1",
                     "body": 3,
                     "feet": 3,
-                    "timer": 241,
+                    "timer": TIMER_MAX_MINUTES + 1,
                 }
             )
 
@@ -704,7 +704,7 @@ class TestQuickstartServiceSchema:
         assert result["timer"] == TIMER_DEFAULT_MINUTES
 
     def test_timer_max_boundary_accepted(self, schema):
-        """Maximum timer value (240 minutes) should be accepted."""
+        """Maximum timer value (720 minutes) should be accepted."""
         result = schema(
             {
                 "device_id": "dev-1",

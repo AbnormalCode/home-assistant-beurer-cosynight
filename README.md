@@ -42,7 +42,11 @@ Setup is done entirely through the Home Assistant UI. No YAML configuration is r
 
 The Beurer cloud has no push channel for Home Assistant, so the integration polls it. To be kind to Beurer's servers:
 
-- Device status is polled every **60 seconds** by default. Change it under **Settings → Devices & services → Beurer CosyNight → Configure** (30–3600 s). Changes you make from Home Assistant (zones, timer, stop) update immediately regardless.
+- Device status polling adapts to what the device is doing, in **Settings → Devices & services → Beurer CosyNight → Configure**:
+  - **Idle** (nothing heating, no timer running): every **5 minutes** by default.
+  - **Heating** (a zone is on or a timer is running): every **60 seconds** by default.
+  - **Just after a command from Home Assistant:** every 15 s for the first minute, then every 30 s until five minutes have passed, then back to the normal rate. These quick steps never go slower than your heating interval.
+  - Both intervals can be set from 30 to 3600 s (the idle interval is never faster than the heating one). Commands you send from Home Assistant always update immediately. Heating that is started from the Beurer app is noticed at the next idle poll, so lower the idle interval if you want that picked up sooner.
 - Schedules and firmware are refreshed every 5 minutes and statistics every 30 minutes.
 - Every poll is scheduled ±10% early or late at random, so installs don't hit the servers in lockstep.
 - If Beurer replies HTTP 429 or a 5xx error, polling pauses: for the `Retry-After` time if the server gives one (at most an hour), otherwise 30 s doubling up to 15 minutes. Heating commands (zones, timer, stop) are still sent during a pause, and a successful reply ends it.
@@ -65,7 +69,7 @@ Each connected mattress pad creates the following entities, named after the devi
 |--------|------|-------------------|-------------|
 | **Body Zone** | Select (0–9) | `select.left_side_body_zone` | Heating level for the body zone. `0` is off. |
 | **Feet Zone** | Select (0–9) | `select.left_side_feet_zone` | Heating level for the feet zone. `0` is off. |
-| **Timer** | Number (1–240 min) | `number.left_side_timer` | Session duration in minutes. Defaults to 60. |
+| **Timer** | Number (1–720 min) | `number.left_side_timer` | Session duration in minutes. Defaults to 60. |
 | **Remaining Time** | Sensor (seconds) | `sensor.left_side_remaining_time` | Time remaining in the current heating session. |
 | **Stop** | Button | `button.left_side_stop` | Immediately stops the active heating session. |
 | **Schedule …** | Switch | `switch.left_side_schedule_mon_fri_23_00_03_00` | One per heating schedule; switches it on or off. Attributes list the days and periods. |
@@ -159,7 +163,7 @@ Start heating with explicit body and feet zone levels in a single API call. This
 | `device_id` | Yes | The HA device ID of the Beurer CosyNight device. |
 | `body` | Yes | Heating level for the body zone (0–9). |
 | `feet` | Yes | Heating level for the feet zone (0–9). |
-| `timer` | No | Session duration in minutes (1–240). Defaults to 60. |
+| `timer` | No | Session duration in minutes (1–720, i.e. up to 12 hours). Defaults to 60. |
 
 **Example automation:**
 
