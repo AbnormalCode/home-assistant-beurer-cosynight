@@ -3,6 +3,15 @@
 This fork tracks upstream (damonkohler/home-assistant-beurer-cosynight) and adds
 a bundled Lovelace card.
 
+## [3.0.3] - 2026-12-02
+
+### Fixed
+
+- Energy statistics were 1000x too high: the API reports daily consumption in
+  watt-hours, not kWh, so the energy sensors now divide by 1000 (23 Wh at a
+  tariff of 0.26/kWh costs 0.00598, as the cost sensors already showed). Energy
+  sensors display three decimals.
+
 ## [3.0.2] - 2026-12-01
 
 ### Fixed

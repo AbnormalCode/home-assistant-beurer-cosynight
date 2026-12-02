@@ -392,12 +392,13 @@ class TestTimetables:
 
 METRICS = {
     "dayEntries": [
-        {"timestamp": 1_767_312_000_000, "powerConsumption": 2, "cost": 55.0},
-        {"timestamp": 1_767_225_600_000, "powerConsumption": 1, "cost": 27.5},
+        # Real values from an account: 23 Wh at 0.26/kWh costs 0.00598.
+        {"timestamp": 1_767_312_000_000, "powerConsumption": 30, "cost": 0.78},
+        {"timestamp": 1_767_225_600_000, "powerConsumption": 23, "cost": 0.598},
     ],
     "baseValues": [
         {"timestamp": 1, "baseValue": 20.0},
-        {"timestamp": 2, "baseValue": 27.5},
+        {"timestamp": 2, "baseValue": 26.0},
     ],
 }
 
@@ -412,13 +413,21 @@ class TestMetrics:
             f"{API}/api/v2/Device/GetMetrics?count=10&skip=5",
         )
         assert kwargs["json"] == {"id": "d1"}
-        # Sorted oldest first; cost and tariff converted from hundredths.
-        assert [d.kwh for d in metrics.days] == [1.0, 2.0]
-        assert [d.cost for d in metrics.days] == [0.275, 0.55]
+        # Sorted oldest first. Consumption is reported in Wh; cost and tariff
+        # in hundredths of the currency unit.
+        assert [d.kwh for d in metrics.days] == pytest.approx([0.023, 0.03])
+        assert [d.cost for d in metrics.days] == pytest.approx([0.00598, 0.0078])
         assert metrics.days[0].date == datetime.datetime(
             2026, 1, 1, tzinfo=datetime.timezone.utc
         )
-        assert metrics.price_per_kwh == 0.275
+        assert metrics.price_per_kwh == 0.26
+
+    async def test_cost_equals_energy_times_tariff(self):
+        """Units are consistent: kWh x price per kWh == cost."""
+        hub, _ = make_hub([METRICS])
+        metrics = await hub.get_metrics("d1")
+        for day in metrics.days:
+            assert day.kwh * metrics.price_per_kwh == pytest.approx(day.cost)
 
     async def test_get_metrics_empty(self):
         hub, _ = make_hub([{}])

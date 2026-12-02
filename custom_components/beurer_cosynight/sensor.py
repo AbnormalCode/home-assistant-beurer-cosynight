@@ -141,12 +141,12 @@ class _MetricsSensor(
 class _EnergySensor(_MetricsSensor):
     _attr_device_class = SensorDeviceClass.ENERGY
     _attr_native_unit_of_measurement = UnitOfEnergy.KILO_WATT_HOUR
-    _attr_suggested_display_precision = 2
+    _attr_suggested_display_precision = 3  # Source data is whole watt-hours
 
 
 class _CostSensor(_MetricsSensor):
     _attr_device_class = SensorDeviceClass.MONETARY
-    _attr_suggested_display_precision = 2
+    _attr_suggested_display_precision = 4  # A day's heating costs a few pence
 
     def __init__(self, coordinator, device, key, name, hass) -> None:
         super().__init__(coordinator, device, key, name)
