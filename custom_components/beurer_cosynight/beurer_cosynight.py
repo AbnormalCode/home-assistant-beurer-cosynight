@@ -44,6 +44,9 @@ _RETRY_AFTER_MAX = 3600.0  # Never honour a Retry-After longer than an hour
 _BACKOFF_JITTER = 0.1  # +/-10% so several installs don't retry in lockstep
 # The API reports monetary values (tariff, costs) in hundredths of a currency unit.
 _MONEY_SCALE = 100
+# Daily power consumption is reported in watt-hours (the app divides it by 1000
+# for display), e.g. 23 with a cost of 0.598 at a tariff of 0.26/kWh.
+_WH_PER_KWH = 1000
 _LOGGER = logging.getLogger(__name__)
 
 # Weekday numbering used by the timetable API: 1 = Monday ... 7 = Sunday.
@@ -929,7 +932,7 @@ class BeurerCosyNight:
                     date=datetime.datetime.fromtimestamp(
                         int(day["timestamp"]) / 1000, datetime.timezone.utc
                     ),
-                    kwh=float(day.get("powerConsumption") or 0),
+                    kwh=float(day.get("powerConsumption") or 0) / _WH_PER_KWH,
                     cost=float(day.get("cost") or 0) / _MONEY_SCALE,
                 )
                 for day in body.get("dayEntries") or []
