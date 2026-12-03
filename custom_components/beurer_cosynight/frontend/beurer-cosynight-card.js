@@ -1147,8 +1147,11 @@ class BeurerCosyNightCardEditor extends HTMLElement {
   }
 
   _addZone() {
-    this._config.zones = this._config.zones || [];
-    this._config.zones.push({ name: "New Zone", entity: "", colour_style: "body" });
+    // Home Assistant can hand the editor a read-only config, so copy, never mutate.
+    this._config = {
+      ...this._config,
+      zones: [...this._zones, { name: "New Zone", entity: "", colour_style: "body" }],
+    };
     this._render();
     this._updateConfig();
   }
@@ -1195,26 +1198,26 @@ class BeurerCosyNightCardEditor extends HTMLElement {
   }
 
   _addTimer() {
-    this._config.timers = this._timers.slice();
-    this._config.timers.push({
-      name: "Timer",
-      timer_entity: "",
-      timer_sensor_entity: "",
-      stop_button_entity: "",
-    });
+    // Home Assistant can hand the editor a read-only config, so copy, never mutate.
+    this._config = {
+      ...this._config,
+      timers: [
+        ...this._timers,
+        { name: "Timer", timer_entity: "", timer_sensor_entity: "", stop_button_entity: "" },
+      ],
+    };
     this._render();
     this._updateConfig();
   }
 
   _removeTimer(idx) {
-    this._config.timers = this._timers.slice();
-    this._config.timers.splice(idx, 1);
+    this._config = { ...this._config, timers: this._timers.filter((_, i) => i !== idx) };
     this._render();
     this._updateConfig();
   }
 
   _removeZone(idx) {
-    this._config.zones.splice(idx, 1);
+    this._config = { ...this._config, zones: this._zones.filter((_, i) => i !== idx) };
     this._render();
     this._updateConfig();
   }

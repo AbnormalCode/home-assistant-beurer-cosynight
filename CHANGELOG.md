@@ -3,6 +3,15 @@
 This fork tracks upstream (damonkohler/home-assistant-beurer-cosynight) and adds
 a bundled Lovelace card.
 
+## [3.0.4] - 2026-12-03
+
+### Fixed
+
+- Card editor: "Add Timer Row" did nothing. Home Assistant hands the editor a
+  read-only config, and the add/remove buttons tried to modify it in place, which
+  threw. Adding and removing timer rows and zones now works on a copy. (The
+  earlier 2.1.1 fix only covered rows being dropped, not this.)
+
 ## [3.0.3] - 2026-12-02
 
 ### Fixed

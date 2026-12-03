@@ -170,9 +170,14 @@ editor.querySelector = element;
 editor.querySelectorAll = () => [];
 editor.dispatchEvent = (event) => events.push(event);
 
-editor.setConfig(input.config);              // full editor render
+// Home Assistant can hand the editor a read-only config.
+const deepFreeze = (o) => { Object.values(o).forEach((v) => v && typeof v === "object" && deepFreeze(v)); return Object.freeze(o); };
+editor.setConfig(input.freeze ? deepFreeze(input.config) : input.config);  // full editor render
 Object.entries(input.values || {}).forEach(([sel, value]) => { element(sel).value = value; });
 if (input.action === "add-timer") editor._addTimer();
+else if (input.action === "remove-timer") editor._removeTimer(0);
+else if (input.action === "add-zone") editor._addZone();
+else if (input.action === "remove-zone") editor._removeZone(0);
 else editor._updateConfig();
 
 console.log(JSON.stringify({
@@ -182,8 +187,8 @@ console.log(JSON.stringify({
 """
 
 
-def run_editor(config, values=None, action="update") -> dict:
-    payload = {"config": config, "values": values or {}, "action": action}
+def run_editor(config, values=None, action="update", freeze=False) -> dict:
+    payload = {"config": config, "values": values or {}, "action": action, "freeze": freeze}
     result = subprocess.run(
         ["node", "-e", EDITOR_HARNESS, str(CARD), json.dumps(payload)],
         capture_output=True,
@@ -224,3 +229,18 @@ def test_editor_add_timer_row_works():
     saved = run_editor(EDITOR_CONFIG, action="add-timer")["saved"]
     assert len(saved["timers"]) == 3
     assert saved["timers"][2]["name"] == "Timer"
+
+
+@pytest.mark.parametrize(
+    ("action", "key", "count"),
+    [
+        ("add-timer", "timers", 3),
+        ("remove-timer", "timers", 1),
+        ("add-zone", "zones", len(BOTH_SIDES) + 1),
+        ("remove-zone", "zones", len(BOTH_SIDES) - 1),
+    ],
+)
+def test_editor_add_and_remove_work_on_a_read_only_config(action, key, count):
+    """Regression: "Add Timer Row" did nothing because HA's config is frozen."""
+    saved = run_editor(EDITOR_CONFIG, action=action, freeze=True)["saved"]
+    assert len(saved[key]) == count
