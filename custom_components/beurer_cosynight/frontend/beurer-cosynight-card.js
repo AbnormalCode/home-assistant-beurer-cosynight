@@ -14,8 +14,12 @@ function beurerExplicitSide(value) {
 }
 
 class BeurerCosyNightCard extends HTMLElement {
+  _lastSig = null;
+  _pendingOptions = new WeakMap();
+
   setConfig(config) {
     this._config = config || {};
+    this._lastSig = null;
 
     const zones = this._getZones();
     if (!zones.length) {
@@ -25,12 +29,43 @@ class BeurerCosyNightCard extends HTMLElement {
 
   set hass(hass) {
     this._hass = hass;
+    if (!hass || !this._config) {
+      return;
+    }
 
     if (!this._root) {
       this._root = this.attachShadow({ mode: "open" });
     }
 
-    this._render();
+    // Home Assistant sets `hass` whenever any entity changes. Rebuilding the
+    // shadow DOM each time closes open dropdowns and swallows button clicks, so
+    // only re-render when the config or one of this card's entities changed.
+    const sig = this._signature();
+    if (sig === this._lastSig) {
+      return;
+    }
+
+    this._render(this._lastSig === null);
+    this._lastSig = sig;
+  }
+
+  /** Config plus state/attributes of every entity the card displays. */
+  _signature() {
+    const states = (this._hass && this._hass.states) || {};
+    const ids = [];
+    this._getZones().forEach((zone) => ids.push(zone.entity));
+    this._getTimerControls().forEach((timer) => {
+      ids.push(timer.timer_entity || timer.timer_select_entity);
+      ids.push(timer.timer_sensor_entity);
+      ids.push(timer.stop_button_entity);
+    });
+    const parts = ids
+      .filter(Boolean)
+      .map((id) => {
+        const stateObj = states[id];
+        return stateObj ? `${id}|${stateObj.state}|${JSON.stringify(stateObj.attributes)}` : `${id}|missing`;
+      });
+    return JSON.stringify(this._config) + "\n" + parts.join("\n");
   }
 
   getCardSize() {
@@ -321,7 +356,7 @@ class BeurerCosyNightCard extends HTMLElement {
     return [];
   }
 
-  _render() {
+  _render(rebuildLayout) {
     if (!this._hass || !this._config) {
       return;
     }
@@ -451,6 +486,11 @@ class BeurerCosyNightCard extends HTMLElement {
       .join("");
     const zonesMarkup = layout.rows.map((row) => row.map(renderZone).join("")).join("");
     const timersMarkup = layout.timerRows.map((row) => row.map(renderTimer).join("")).join("");
+
+    if (!rebuildLayout) {
+      this._updateDisplayedState(zonesMarkup, timersMarkup);
+      return;
+    }
 
     this._root.innerHTML = `
       <ha-card>
@@ -922,6 +962,49 @@ class BeurerCosyNightCard extends HTMLElement {
         const entity = ev.currentTarget.getAttribute("data-entity");
         this._hass.callService("button", "press", { entity_id: entity });
       });
+    });
+    this._root.querySelectorAll("select").forEach((select) => {
+      select.addEventListener("blur", () => {
+        if (this._pendingOptions.has(select)) {
+          select.innerHTML = this._pendingOptions.get(select);
+          this._pendingOptions.delete(select);
+        }
+      });
+    });
+  }
+
+  _updateDisplayedState(zonesMarkup, timersMarkup) {
+    // The config fixes the layout and control order. Reuse the render markup
+    // for state updates while keeping the existing controls and their focus.
+    const next = document.createElement("template");
+    next.innerHTML = zonesMarkup + timersMarkup;
+
+    const zones = this._root.querySelectorAll(".zone:not(.zone--empty)");
+    next.content.querySelectorAll(".zone:not(.zone--empty)").forEach((zone, index) => {
+      zones[index].className = zone.className;
+      zones[index].style.cssText = zone.style.cssText;
+    });
+
+    const displaySelector = ".level-value, .level-max, .meter, .timer-remaining";
+    const displays = this._root.querySelectorAll(displaySelector);
+    next.content.querySelectorAll(displaySelector).forEach((display, index) => {
+      if (displays[index].innerHTML !== display.innerHTML) {
+        displays[index].innerHTML = display.innerHTML;
+      }
+    });
+
+    const selects = this._root.querySelectorAll("select");
+    next.content.querySelectorAll("select").forEach((nextSelect, index) => {
+      const select = selects[index];
+      const options = nextSelect.innerHTML;
+      this._pendingOptions.delete(select);
+      if (select.innerHTML !== options) {
+        if (this._root.activeElement === select) {
+          this._pendingOptions.set(select, options);
+        } else {
+          select.innerHTML = options;
+        }
+      }
     });
   }
 
