@@ -16,6 +16,7 @@ function beurerExplicitSide(value) {
 class BeurerCosyNightCard extends HTMLElement {
   setConfig(config) {
     this._config = config || {};
+    this._lastSig = null;
 
     const zones = this._getZones();
     if (!zones.length) {
@@ -30,7 +31,52 @@ class BeurerCosyNightCard extends HTMLElement {
       this._root = this.attachShadow({ mode: "open" });
     }
 
+    // Home Assistant sets `hass` whenever any entity changes. Rebuilding the
+    // shadow DOM each time closes open dropdowns and swallows button clicks, so
+    // only re-render when the config or one of this card's entities changed.
+    const sig = this._signature();
+    if (sig === this._lastSig) {
+      return;
+    }
+
+    // Never replace the DOM under an open <select>; retry once it loses focus.
+    const active = this._root.activeElement;
+    if (active && active.tagName === "SELECT") {
+      if (!this._blurPending) {
+        this._blurPending = true;
+        active.addEventListener(
+          "blur",
+          () => {
+            this._blurPending = false;
+            this.hass = this._hass;
+          },
+          { once: true }
+        );
+      }
+      return;
+    }
+
+    this._lastSig = sig;
     this._render();
+  }
+
+  /** Config plus state/attributes of every entity the card displays. */
+  _signature() {
+    const states = (this._hass && this._hass.states) || {};
+    const ids = [];
+    this._getZones().forEach((zone) => ids.push(zone.entity));
+    this._getTimerControls().forEach((timer) => {
+      ids.push(timer.timer_entity || timer.timer_select_entity);
+      ids.push(timer.timer_sensor_entity);
+      ids.push(timer.stop_button_entity);
+    });
+    const parts = ids
+      .filter(Boolean)
+      .map((id) => {
+        const stateObj = states[id];
+        return stateObj ? `${id}|${stateObj.state}|${JSON.stringify(stateObj.attributes)}` : `${id}|missing`;
+      });
+    return JSON.stringify(this._config) + "\n" + parts.join("\n");
   }
 
   getCardSize() {
