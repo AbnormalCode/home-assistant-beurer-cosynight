@@ -3,6 +3,14 @@
 This fork tracks upstream (damonkohler/home-assistant-beurer-cosynight) and adds
 a bundled Lovelace card.
 
+## [3.0.5] - 2026-12-05
+
+### Fixed
+
+- Lovelace card dropdowns stay open during unrelated Home Assistant updates,
+  and the first click on a heat-level or timer stop button after leaving a
+  dropdown is handled even if the timer updated while it had focus.
+
 ## [3.0.4] - 2026-12-03
 
 ### Fixed
