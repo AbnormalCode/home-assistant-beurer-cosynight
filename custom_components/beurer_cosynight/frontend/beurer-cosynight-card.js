@@ -14,6 +14,9 @@ function beurerExplicitSide(value) {
 }
 
 class BeurerCosyNightCard extends HTMLElement {
+  _lastSig = null;
+  _pendingOptions = new WeakMap();
+
   setConfig(config) {
     this._config = config || {};
     this._lastSig = null;
@@ -26,6 +29,9 @@ class BeurerCosyNightCard extends HTMLElement {
 
   set hass(hass) {
     this._hass = hass;
+    if (!hass || !this._config) {
+      return;
+    }
 
     if (!this._root) {
       this._root = this.attachShadow({ mode: "open" });
@@ -39,25 +45,8 @@ class BeurerCosyNightCard extends HTMLElement {
       return;
     }
 
-    // Never replace the DOM under an open <select>; retry once it loses focus.
-    const active = this._root.activeElement;
-    if (active && active.tagName === "SELECT") {
-      if (!this._blurPending) {
-        this._blurPending = true;
-        active.addEventListener(
-          "blur",
-          () => {
-            this._blurPending = false;
-            this.hass = this._hass;
-          },
-          { once: true }
-        );
-      }
-      return;
-    }
-
+    this._render(this._lastSig === null);
     this._lastSig = sig;
-    this._render();
   }
 
   /** Config plus state/attributes of every entity the card displays. */
@@ -367,7 +356,7 @@ class BeurerCosyNightCard extends HTMLElement {
     return [];
   }
 
-  _render() {
+  _render(rebuildLayout) {
     if (!this._hass || !this._config) {
       return;
     }
@@ -497,6 +486,11 @@ class BeurerCosyNightCard extends HTMLElement {
       .join("");
     const zonesMarkup = layout.rows.map((row) => row.map(renderZone).join("")).join("");
     const timersMarkup = layout.timerRows.map((row) => row.map(renderTimer).join("")).join("");
+
+    if (!rebuildLayout) {
+      this._updateDisplayedState(zonesMarkup, timersMarkup);
+      return;
+    }
 
     this._root.innerHTML = `
       <ha-card>
@@ -968,6 +962,49 @@ class BeurerCosyNightCard extends HTMLElement {
         const entity = ev.currentTarget.getAttribute("data-entity");
         this._hass.callService("button", "press", { entity_id: entity });
       });
+    });
+    this._root.querySelectorAll("select").forEach((select) => {
+      select.addEventListener("blur", () => {
+        if (this._pendingOptions.has(select)) {
+          select.innerHTML = this._pendingOptions.get(select);
+          this._pendingOptions.delete(select);
+        }
+      });
+    });
+  }
+
+  _updateDisplayedState(zonesMarkup, timersMarkup) {
+    // The config fixes the layout and control order. Reuse the render markup
+    // for state updates while keeping the existing controls and their focus.
+    const next = document.createElement("template");
+    next.innerHTML = zonesMarkup + timersMarkup;
+
+    const zones = this._root.querySelectorAll(".zone:not(.zone--empty)");
+    next.content.querySelectorAll(".zone:not(.zone--empty)").forEach((zone, index) => {
+      zones[index].className = zone.className;
+      zones[index].style.cssText = zone.style.cssText;
+    });
+
+    const displaySelector = ".level-value, .level-max, .meter, .timer-remaining";
+    const displays = this._root.querySelectorAll(displaySelector);
+    next.content.querySelectorAll(displaySelector).forEach((display, index) => {
+      if (displays[index].innerHTML !== display.innerHTML) {
+        displays[index].innerHTML = display.innerHTML;
+      }
+    });
+
+    const selects = this._root.querySelectorAll("select");
+    next.content.querySelectorAll("select").forEach((nextSelect, index) => {
+      const select = selects[index];
+      const options = nextSelect.innerHTML;
+      this._pendingOptions.delete(select);
+      if (select.innerHTML !== options) {
+        if (this._root.activeElement === select) {
+          this._pendingOptions.set(select, options);
+        } else {
+          select.innerHTML = options;
+        }
+      }
     });
   }
 
