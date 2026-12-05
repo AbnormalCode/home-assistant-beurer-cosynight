@@ -7,11 +7,13 @@ a bundled Lovelace card.
 
 ### Added
 
-- **Schedule calendar:** one read-only calendar entity per device that shows its
-  enabled heating schedules as events (for example "Heating: Body 6, Feet 4"),
-  so they can be browsed in the Calendar dashboard or a calendar card. It is on
-  while a heating period is in progress. Schedules that are switched off are
-  not shown.
+- **Schedule calendar:** one calendar entity per device that shows its enabled
+  heating schedules as weekly repeating events (for example "Heating: Body 6,
+  Feet 4"), so they can be browsed in the Calendar dashboard or a calendar card.
+  It is on while a heating period is in progress. Events can be created, edited
+  and deleted, and the changes are saved to the Beurer account. Only weekly
+  repeats are supported, so single occurrences can't be changed on their own.
+  Schedules that are switched off are not shown.
 
 ## [3.0.5] - 2026-12-05
 

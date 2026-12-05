@@ -73,7 +73,7 @@ Each connected mattress pad creates the following entities, named after the devi
 | **Remaining Time** | Sensor (seconds) | `sensor.left_side_remaining_time` | Time remaining in the current heating session. |
 | **Stop** | Button | `button.left_side_stop` | Immediately stops the active heating session. |
 | **Schedule …** | Switch | `switch.left_side_schedule_mon_fri_23_00_03_00` | One per heating schedule; switches it on or off. Attributes list the days and periods. |
-| **Schedule** | Calendar | `calendar.left_side_schedule` | Shows the enabled heating schedules as events on a weekly calendar (Calendar dashboard, or a calendar card). Read-only; the calendar is "on" while a heating period is in progress. Use the schedule services to edit. |
+| **Schedule** | Calendar | `calendar.left_side_schedule` | Your enabled heating schedules as weekly repeating events. You can add, edit and delete events here and the changes are saved to your Beurer account (see [Editing schedules from the calendar](#editing-schedules-from-the-calendar)). On while a heating period is in progress. |
 | **Energy (latest day)** / **Cost (latest day)** | Sensor | `sensor.left_side_energy_latest_day` | Usage reported for the most recent day (kWh, and cost in your Home Assistant currency). |
 | **Energy (this month)** / **Cost (this month)** | Sensor | `sensor.left_side_energy_this_month` | Total for the latest month with data. |
 | **Electricity tariff** | Number (per kWh) | `number.left_side_electricity_tariff` | The price per kWh used for the cost figures. Setting it updates your Beurer account. |
@@ -201,6 +201,23 @@ data:
     - { start: "23:30", end: "06:30", body: 3, feet: 4 }
   active: true            # optional
 ```
+
+#### Editing schedules from the calendar
+
+The **Schedule** calendar (`calendar.<device>_schedule`) shows each heating
+period as an event that repeats weekly, and edits made there are saved to your
+Beurer account. Schedules that are switched off aren't shown.
+
+- **Title:** `Body 6, Feet 4` (levels 0-9). A zone you leave out is set to 0, and a
+  bare number such as `5` sets both zones.
+- **Repeat:** must be weekly, on the days you choose. Intervals, end dates and
+  counts can't be stored by Beurer, and neither can one-off events.
+- **Times:** local Home Assistant time, shorter than 24 hours; a period may run past
+  midnight. Periods in one schedule can't overlap.
+- **Editing and deleting:** work on the whole repeating event ("all events").
+  Changing a single occurrence, or "this and following", is refused. Deleting the
+  last period of a schedule deletes the schedule. Moving one period of a
+  multi-period schedule to different days splits it into its own schedule.
 
 #### `beurer_cosynight.delete_timetable`
 
