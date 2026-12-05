@@ -73,6 +73,7 @@ Each connected mattress pad creates the following entities, named after the devi
 | **Remaining Time** | Sensor (seconds) | `sensor.left_side_remaining_time` | Time remaining in the current heating session. |
 | **Stop** | Button | `button.left_side_stop` | Immediately stops the active heating session. |
 | **Schedule …** | Switch | `switch.left_side_schedule_mon_fri_23_00_03_00` | One per heating schedule; switches it on or off. Attributes list the days and periods. |
+| **Schedule** | Calendar | `calendar.left_side_schedule` | Shows the enabled heating schedules as events on a weekly calendar (Calendar dashboard, or a calendar card). Read-only; the calendar is "on" while a heating period is in progress. Use the schedule services to edit. |
 | **Energy (latest day)** / **Cost (latest day)** | Sensor | `sensor.left_side_energy_latest_day` | Usage reported for the most recent day (kWh, and cost in your Home Assistant currency). |
 | **Energy (this month)** / **Cost (this month)** | Sensor | `sensor.left_side_energy_this_month` | Total for the latest month with data. |
 | **Electricity tariff** | Number (per kWh) | `number.left_side_electricity_tariff` | The price per kWh used for the cost figures. Setting it updates your Beurer account. |

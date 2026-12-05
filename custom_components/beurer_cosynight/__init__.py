@@ -69,6 +69,7 @@ from .number import TimerNumber
 _LOGGER = logging.getLogger(__name__)
 
 PLATFORMS = [
+    Platform.CALENDAR,
     Platform.SELECT,
     Platform.SENSOR,
     Platform.BUTTON,

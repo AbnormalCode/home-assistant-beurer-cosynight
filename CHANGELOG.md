@@ -3,6 +3,16 @@
 This fork tracks upstream (damonkohler/home-assistant-beurer-cosynight) and adds
 a bundled Lovelace card.
 
+## [Unreleased]
+
+### Added
+
+- **Schedule calendar:** one read-only calendar entity per device that shows its
+  enabled heating schedules as events (for example "Heating: Body 6, Feet 4"),
+  so they can be browsed in the Calendar dashboard or a calendar card. It is on
+  while a heating period is in progress. Schedules that are switched off are
+  not shown.
+
 ## [3.0.5] - 2026-12-05
 
 ### Fixed
