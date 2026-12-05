@@ -741,4 +741,5 @@ class TestPlatforms:
         assert Platform.NUMBER in PLATFORMS
         assert Platform.BINARY_SENSOR in PLATFORMS
         assert Platform.SWITCH in PLATFORMS
-        assert len(PLATFORMS) == 6
+        assert Platform.CALENDAR in PLATFORMS
+        assert len(PLATFORMS) == 7
