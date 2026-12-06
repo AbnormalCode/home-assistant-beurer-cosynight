@@ -5,6 +5,24 @@ a bundled Lovelace card.
 
 ## [Unreleased]
 
+### Fixed
+
+- Card: zones with no Left/Right hint in their name (for example "Morgan's Side")
+  put every body zone on one side and every feet zone on the other. They are now
+  paired up per side.
+
+### Added
+
+- Card: a new card is pre-filled with your Beurer entities (body and feet zones,
+  timer, remaining time and stop button for each device), and the editor's
+  entity fields are now Home Assistant entity pickers filtered to the right
+  domain instead of free-text boxes.
+- Card: each pillow now shows a live countdown while that side is heating, and
+  "Next: 1h" (the chosen duration) when idle, so it is clear how long a level
+  change will heat for. Turn it off with `show_pillow_timer: false` or the new
+  checkbox in the card editor. The Left/Right pillow label can likewise be hidden
+  with `show_pillow_label: false`.
+
 ### Changed
 
 - A rejected email and password (the login server answering `invalid_grant`)

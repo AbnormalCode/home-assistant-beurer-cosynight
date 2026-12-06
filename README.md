@@ -120,6 +120,8 @@ It provides:
 type: custom:beurer-cosynight-card
 title: Beurer CosyNight
 layout: bed # "bed" (default) or "plain" for unstyled tiles
+show_pillow_label: true # "Left" / "Right" label on the pillows (default true)
+show_pillow_timer: true # countdown / next duration on the pillows (default true)
 zones:
   - name: Left Body
     entity: select.left_side_body_zone

@@ -16,6 +16,87 @@ function beurerExplicitSide(value) {
 class BeurerCosyNightCard extends HTMLElement {
   _lastSig = null;
   _pendingOptions = new WeakMap();
+  _pillowInfo = [];
+  _ticker = null;
+
+  connectedCallback() {
+    this._startTicker();
+  }
+
+  disconnectedCallback() {
+    if (this._ticker) {
+      clearInterval(this._ticker);
+      this._ticker = null;
+    }
+  }
+
+  _startTicker() {
+    if (!this._ticker) {
+      this._ticker = setInterval(() => this._tick(), 1000);
+    }
+  }
+
+  /** Update the pillow countdowns once a second between state updates. */
+  _tick() {
+    if (!this._root) {
+      return;
+    }
+    this._root.querySelectorAll(".pillow-time").forEach((el, index) => {
+      const info = this._pillowInfo[index];
+      if (!info) {
+        return;
+      }
+      let text = info.idleText;
+      let running = false;
+      if (info.end !== null) {
+        const seconds = Math.max(0, Math.round((info.end - Date.now()) / 1000));
+        if (seconds > 0) {
+          text = this._formatCountdown(seconds);
+          running = true;
+        }
+      }
+      if (el.textContent !== text) {
+        el.textContent = text;
+      }
+      el.classList.toggle("pillow-time--running", running);
+    });
+  }
+
+  _formatCountdown(totalSeconds) {
+    const hours = Math.floor(totalSeconds / 3600);
+    const minutes = Math.floor((totalSeconds % 3600) / 60);
+    const secs = totalSeconds % 60;
+    const pad = (n) => String(n).padStart(2, "0");
+    return hours > 0 ? `${hours}:${pad(minutes)}:${pad(secs)}` : `${minutes}:${pad(secs)}`;
+  }
+
+  /**
+   * What a pillow shows for a side's timer: a live countdown while heating,
+   * otherwise how long the next session will run for.
+   */
+  _pillowTimerInfo(timer) {
+    if (!timer) {
+      return { end: null, idleText: "" };
+    }
+    const sensor = timer.timer_sensor_entity ? this._hass.states[timer.timer_sensor_entity] : undefined;
+    const remaining = sensor ? Number.parseFloat(sensor.state) : NaN;
+    let end = null;
+    if (Number.isFinite(remaining) && remaining > 0) {
+      const updated = Date.parse(sensor.last_updated);
+      end = (Number.isFinite(updated) ? updated : Date.now()) + remaining * 1000;
+    }
+
+    const durationEntity = timer.timer_entity || timer.timer_select_entity;
+    const durationState = durationEntity ? this._hass.states[durationEntity] : undefined;
+    let idleText = "";
+    if (durationState) {
+      const minutes = Number.parseFloat(durationState.state);
+      idleText = Number.isFinite(minutes)
+        ? `Next: ${this._formatMinutes(minutes)}`
+        : `Next: ${durationState.state}`;
+    }
+    return { end, idleText };
+  }
 
   setConfig(config) {
     this._config = config || {};
@@ -277,11 +358,14 @@ class BeurerCosyNightCard extends HTMLElement {
     const wantTwoSides = entries.length > 1 || timerEntries.length > 1;
     const sides = detected.length ? detected : wantTwoSides ? ["side-1", "side-2"] : ["side-1"];
 
-    let cursor = 0;
+    // Zones with no side hint are dealt out across the sides separately for
+    // each row (body, feet), so the first body and first feet zone share a side.
+    const cursors = {};
     entries.forEach((entry) => {
       if (!entry.side || sides.indexOf(entry.side) === -1) {
-        entry.side = sides[cursor % sides.length];
-        cursor += 1;
+        const used = cursors[entry.rowKey] || 0;
+        entry.side = sides[used % sides.length];
+        cursors[entry.rowKey] = used + 1;
       }
     });
 
@@ -482,13 +566,24 @@ class BeurerCosyNightCard extends HTMLElement {
 
     const columns = layout.sides.length;
     const pillowsMarkup = layout.sides
-      .map((side) => `<div class="pillow"><span>${this._esc(this._sideLabel(side))}</span></div>`)
+      .map((side, index) => {
+        const timer = layout.timerRows.length ? layout.timerRows[0][index] : null;
+        return `<div class="pillow">${
+          this._config.show_pillow_label !== false ? `<span>${this._esc(this._sideLabel(side))}</span>` : ""
+        }${
+          timer && this._config.show_pillow_timer !== false ? `<span class="pillow-time"></span>` : ""
+        }</div>`;
+      })
       .join("");
+    this._pillowInfo = layout.sides.map((side, index) =>
+      this._pillowTimerInfo(layout.timerRows.length ? layout.timerRows[0][index] : null)
+    );
     const zonesMarkup = layout.rows.map((row) => row.map(renderZone).join("")).join("");
     const timersMarkup = layout.timerRows.map((row) => row.map(renderTimer).join("")).join("");
 
     if (!rebuildLayout) {
       this._updateDisplayedState(zonesMarkup, timersMarkup);
+      this._tick();
       return;
     }
 
@@ -567,11 +662,13 @@ class BeurerCosyNightCard extends HTMLElement {
         }
 
         .pillow {
-          height: 42px;
+          height: 54px;
           border-radius: 24px;
           display: flex;
+          flex-direction: column;
           align-items: center;
           justify-content: center;
+          gap: 1px;
           font-size: 0.72rem;
           font-weight: 700;
           letter-spacing: 0.1em;
@@ -582,6 +679,19 @@ class BeurerCosyNightCard extends HTMLElement {
             inset 0 2px 0 rgba(255, 255, 255, 0.95),
             inset 0 -8px 14px rgba(34, 48, 63, 0.07),
             0 2px 5px rgba(0, 0, 0, 0.16);
+        }
+
+        .pillow-time {
+          font-size: 0.85rem;
+          letter-spacing: 0.02em;
+          text-transform: none;
+          font-variant-numeric: tabular-nums;
+          color: rgba(34, 48, 63, 0.55);
+        }
+
+        .pillow-time--running {
+          font-size: 1.05rem;
+          color: #d9731a;
         }
 
         .zone {
@@ -928,7 +1038,7 @@ class BeurerCosyNightCard extends HTMLElement {
           }
 
           .pillow {
-            height: 34px;
+            height: 46px;
           }
         }
       </style>
@@ -971,6 +1081,9 @@ class BeurerCosyNightCard extends HTMLElement {
         }
       });
     });
+
+    this._startTicker();
+    this._tick();
   }
 
   _updateDisplayedState(zonesMarkup, timersMarkup) {
@@ -1048,7 +1161,78 @@ class BeurerCosyNightCard extends HTMLElement {
     return document.createElement("beurer-cosynight-card-editor");
   }
 
-  static getStubConfig() {
+  /**
+   * Pre-fill a new card from this integration's entities: one body and one
+   * feet zone plus the timer controls for every device, if Home Assistant
+   * exposes the entity registry. Falls back to empty rows otherwise.
+   */
+  static getStubConfig(hass) {
+    const found = BeurerCosyNightCard._discoverDevices(hass);
+    if (found.zones.length) {
+      return {
+        title: "Beurer CosyNight",
+        layout: "bed",
+        zones: found.zones,
+        timers: found.timers,
+      };
+    }
+    return BeurerCosyNightCard._emptyStubConfig();
+  }
+
+  static _discoverDevices(hass) {
+    const result = { zones: [], timers: [] };
+    const registry = hass && hass.entities;
+    if (!registry || !hass.states) {
+      return result;
+    }
+
+    const devices = new Map();
+    Object.values(registry)
+      .filter((entry) => entry && entry.platform === "beurer_cosynight" && hass.states[entry.entity_id])
+      .sort((a, b) => a.entity_id.localeCompare(b.entity_id))
+      .forEach((entry) => {
+        const key = entry.device_id || "none";
+        if (!devices.has(key)) {
+          devices.set(key, []);
+        }
+        devices.get(key).push(entry.entity_id);
+      });
+
+    devices.forEach((ids) => {
+      const label = (id) => String(hass.states[id].attributes.friendly_name || id).toLowerCase();
+      const pick = (domain, text) => ids.find((id) => id.startsWith(`${domain}.`) && label(id).includes(text));
+      const name = (id, suffix) => {
+        const full = String(hass.states[id].attributes.friendly_name || id);
+        return full.replace(new RegExp(`\\s*${suffix}\\s*$`, "i"), "").trim() || full;
+      };
+
+      const body = pick("select", "body zone");
+      const feet = pick("select", "feet zone");
+      if (body) {
+        result.zones.push({ name: `${name(body, "zone")}`, entity: body, colour_style: "body" });
+      }
+      if (feet) {
+        result.zones.push({ name: `${name(feet, "zone")}`, entity: feet, colour_style: "feet" });
+      }
+
+      const timer = pick("number", "timer");
+      const remaining = pick("sensor", "remaining time");
+      const stop = pick("button", "stop");
+      if (timer || remaining || stop) {
+        const base = body || feet || timer;
+        const sideName = name(base, "(body|feet)? ?(zone|timer)");
+        result.timers.push({
+          name: sideName,
+          timer_entity: timer || "",
+          timer_sensor_entity: remaining || "",
+          stop_button_entity: stop || "",
+        });
+      }
+    });
+    return result;
+  }
+
+  static _emptyStubConfig() {
     return {
       title: "Beurer CosyNight",
       layout: "bed",
@@ -1073,6 +1257,67 @@ if (!customElements.get("beurer-cosynight-card")) {
 class BeurerCosyNightCardEditor extends HTMLElement {
   set hass(hass) {
     this._hass = hass;
+    this.querySelectorAll("ha-entity-picker").forEach((picker) => {
+      picker.hass = hass;
+    });
+  }
+
+  connectedCallback() {
+    // Home Assistant loads its entity picker lazily. Ask for it, and swap the
+    // plain text boxes for filtered pickers once it is defined.
+    if (customElements.get("ha-entity-picker")) {
+      return;
+    }
+    const load = async () => {
+      try {
+        if (window.loadCardHelpers) {
+          const helpers = await window.loadCardHelpers();
+          const entities = await helpers.createCardElement({ type: "entities", entities: [] });
+          if (entities && entities.constructor && entities.constructor.getConfigElement) {
+            await entities.constructor.getConfigElement();
+          }
+        }
+        await Promise.race([
+          customElements.whenDefined("ha-entity-picker"),
+          new Promise((resolve) => setTimeout(resolve, 3000)),
+        ]);
+      } catch (err) {
+        // Keep the text inputs.
+      }
+      if (customElements.get("ha-entity-picker") && this._config) {
+        this._render();
+      }
+    };
+    load();
+  }
+
+  /** A filtered entity picker, or a plain text box if the picker is not available. */
+  _entityField(cssClass, idx, value, domains, placeholder, width) {
+    if (customElements.get("ha-entity-picker")) {
+      return `<ha-entity-picker class="${cssClass}" data-idx="${idx}" data-domains="${domains.join(",")}" style="display:block;margin-top:4px;"></ha-entity-picker>`;
+    }
+    return `<input type="text" class="${cssClass}" data-idx="${idx}" value="${value || ""}" style="width: ${width}px; padding: 4px; margin: 0 8px;" placeholder="${placeholder}">`;
+  }
+
+  /** Wire up any pickers just rendered: filter by domain, set value, report changes. */
+  _initPickers(containerSelector, values) {
+    this.querySelectorAll(`${containerSelector} ha-entity-picker`).forEach((picker) => {
+      const idx = Number(picker.getAttribute("data-idx"));
+      const cssClass = picker.className;
+      picker.hass = this._hass;
+      picker.includeDomains = picker.getAttribute("data-domains").split(",");
+      picker.allowCustomEntity = true;
+      picker.label = picker.getAttribute("data-label") || "";
+      picker.value = values(cssClass, idx) || "";
+      picker.addEventListener("value-changed", (ev) => {
+        ev.stopPropagation();
+        const next = ev.detail.value || "";
+        if (picker.value !== next) {
+          picker.value = next;
+        }
+        this._updateConfig();
+      });
+    });
   }
 
   setHass(hass) {
@@ -1094,6 +1339,14 @@ class BeurerCosyNightCardEditor extends HTMLElement {
 
   get _layout() {
     return String(this._config.layout || "bed").toLowerCase() === "plain" ? "plain" : "bed";
+  }
+
+  get _showPillowLabel() {
+    return this._config.show_pillow_label !== false;
+  }
+
+  get _showPillowTimer() {
+    return this._config.show_pillow_timer !== false;
   }
 
   get _timerSelectEntity() {
@@ -1154,6 +1407,20 @@ class BeurerCosyNightCardEditor extends HTMLElement {
           </label>
         </div>
 
+        <div style="margin-bottom: 8px;">
+          <label>
+            <input type="checkbox" id="show-pillow-label"${this._showPillowLabel ? " checked" : ""}>
+            Show the side label (Left / Right) on the pillows
+          </label>
+        </div>
+
+        <div style="margin-bottom: 16px;">
+          <label>
+            <input type="checkbox" id="show-pillow-timer"${this._showPillowTimer ? " checked" : ""}>
+            Show countdown / next duration on the pillows
+          </label>
+        </div>
+
         <div style="margin-bottom: 16px;">
           <h3>Zones</h3>
           <div id="zones-container"></div>
@@ -1177,6 +1444,8 @@ class BeurerCosyNightCardEditor extends HTMLElement {
 
     const layoutSelect = this.querySelector("#layout");
     layoutSelect.addEventListener("change", () => this._updateConfig());
+    this.querySelector("#show-pillow-label").addEventListener("change", () => this._updateConfig());
+    this.querySelector("#show-pillow-timer").addEventListener("change", () => this._updateConfig());
 
     const addZoneBtn = this.querySelector("#add-zone");
     addZoneBtn.addEventListener("click", () => this._addZone());
@@ -1206,7 +1475,7 @@ class BeurerCosyNightCardEditor extends HTMLElement {
               <label>Name: <input type="text" class="zone-name" data-idx="${idx}" value="${zone.name || ""}" style="width: 150px; padding: 4px; margin: 0 8px;"></label>
             </div>
             <div>
-              <label>Entity: <input type="text" class="zone-entity" data-idx="${idx}" value="${zone.entity || ""}" style="width: 200px; padding: 4px; margin: 0 8px;" placeholder="select.zone"></label>
+              <label>Entity: ${this._entityField("zone-entity", idx, zone.entity, ["select", "input_select"], "select.zone", 200)}</label>
             </div>
             <div>
               <label>Colour Style: <select class="zone-colour-style" data-idx="${idx}" style="padding: 4px; margin: 0 8px;">${styleOptions}</select></label>
@@ -1217,9 +1486,10 @@ class BeurerCosyNightCardEditor extends HTMLElement {
       })
       .join("");
 
-    this.querySelectorAll(".zone-name, .zone-entity, .zone-colour-style").forEach((input) => {
+    this.querySelectorAll(".zone-name, input.zone-entity, .zone-colour-style").forEach((input) => {
       input.addEventListener("change", () => this._updateConfig());
     });
+    this._initPickers("#zones-container", (cssClass, idx) => (this._zones[idx] || {}).entity);
 
     this.querySelectorAll(".remove-zone").forEach((btn) => {
       btn.addEventListener("click", (e) => {
@@ -1255,21 +1525,29 @@ class BeurerCosyNightCardEditor extends HTMLElement {
             </select></label>
           </div>
           <div>
-            <label>Timer Duration Entity: <input type="text" class="timer-select" data-idx="${idx}" value="${timer.timer_entity || timer.timer_select_entity || ""}" style="width: 240px; padding: 4px; margin: 0 8px;" placeholder="number.left_side_timer"></label>
+            <label>Timer Duration Entity: ${this._entityField("timer-select", idx, timer.timer_entity || timer.timer_select_entity, ["number", "input_number", "select", "input_select"], "number.left_side_timer", 240)}</label>
           </div>
           <div>
-            <label>Timer Sensor Entity: <input type="text" class="timer-sensor" data-idx="${idx}" value="${timer.timer_sensor_entity || ""}" style="width: 240px; padding: 4px; margin: 0 8px;" placeholder="sensor.timer"></label>
+            <label>Timer Sensor Entity: ${this._entityField("timer-sensor", idx, timer.timer_sensor_entity, ["sensor"], "sensor.timer", 240)}</label>
           </div>
           <div>
-            <label>Stop Button Entity: <input type="text" class="timer-stop" data-idx="${idx}" value="${timer.stop_button_entity || ""}" style="width: 240px; padding: 4px; margin: 0 8px;" placeholder="button.stop"></label>
+            <label>Stop Button Entity: ${this._entityField("timer-stop", idx, timer.stop_button_entity, ["button", "input_button"], "button.stop", 240)}</label>
             <button class="remove-timer" data-idx="${idx}" style="padding: 4px 8px; margin-left: 8px;">Remove</button>
           </div>
         </div>
       `)
       .join("");
 
-    this.querySelectorAll(".timer-name, .timer-side, .timer-select, .timer-sensor, .timer-stop").forEach((input) => {
+    this.querySelectorAll(".timer-name, .timer-side, input.timer-select, input.timer-sensor, input.timer-stop").forEach((input) => {
       input.addEventListener("change", () => this._updateConfig());
+    });
+    this._initPickers("#timers-container", (cssClass, idx) => {
+      const timer = this._timers[idx] || {};
+      return {
+        "timer-select": timer.timer_entity || timer.timer_select_entity,
+        "timer-sensor": timer.timer_sensor_entity,
+        "timer-stop": timer.stop_button_entity,
+      }[cssClass];
     });
 
     this.querySelectorAll(".remove-timer").forEach((btn) => {
@@ -1308,9 +1586,13 @@ class BeurerCosyNightCardEditor extends HTMLElement {
   _updateConfig() {
     const title = this.querySelector("#title").value;
     const layout = this.querySelector("#layout")?.value || this._layout;
+    const labelToggle = this.querySelector("#show-pillow-label");
+    const showPillowLabel = labelToggle ? labelToggle.checked : this._showPillowLabel;
+    const pillowToggle = this.querySelector("#show-pillow-timer");
+    const showPillowTimer = pillowToggle ? pillowToggle.checked : this._showPillowTimer;
     const zones = this._zones.map((zone, idx) => ({
       name: this.querySelector(`.zone-name[data-idx="${idx}"]`)?.value || zone.name,
-      entity: this.querySelector(`.zone-entity[data-idx="${idx}"]`)?.value || zone.entity,
+      entity: this.querySelector(`.zone-entity[data-idx="${idx}"]`)?.value ?? zone.entity,
       colour_style: this.querySelector(`.zone-colour-style[data-idx="${idx}"]`)?.value || this._normaliseColourStyle(zone),
     }));
 
@@ -1319,9 +1601,9 @@ class BeurerCosyNightCardEditor extends HTMLElement {
       const side = sideInput ? sideInput.value : beurerExplicitSide(timer.side);
       const next = {
         name: this.querySelector(`.timer-name[data-idx="${idx}"]`)?.value || timer.name || "Timer",
-        timer_entity: this.querySelector(`.timer-select[data-idx="${idx}"]`)?.value || timer.timer_entity || timer.timer_select_entity,
-        timer_sensor_entity: this.querySelector(`.timer-sensor[data-idx="${idx}"]`)?.value || timer.timer_sensor_entity,
-        stop_button_entity: this.querySelector(`.timer-stop[data-idx="${idx}"]`)?.value || timer.stop_button_entity,
+        timer_entity: this.querySelector(`.timer-select[data-idx="${idx}"]`)?.value ?? (timer.timer_entity || timer.timer_select_entity),
+        timer_sensor_entity: this.querySelector(`.timer-sensor[data-idx="${idx}"]`)?.value ?? timer.timer_sensor_entity,
+        stop_button_entity: this.querySelector(`.timer-stop[data-idx="${idx}"]`)?.value ?? timer.stop_button_entity,
       };
       if (side) {
         next.side = side;
@@ -1333,6 +1615,8 @@ class BeurerCosyNightCardEditor extends HTMLElement {
       ...this._config,
       title,
       layout,
+      show_pillow_label: showPillowLabel,
+      show_pillow_timer: showPillowTimer,
       zones,
       timers,
     };
