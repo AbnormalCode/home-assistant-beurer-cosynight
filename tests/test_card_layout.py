@@ -17,7 +17,9 @@ CARD = (
     / "beurer-cosynight-card.js"
 )
 
-pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+pytestmark = pytest.mark.skipif(
+    shutil.which("node") is None, reason="node not installed"
+)
 
 HARNESS = r"""
 const fs = require("fs");
@@ -48,7 +50,13 @@ console.log(JSON.stringify({
 
 def build_layout(zones, timers) -> dict:
     result = subprocess.run(
-        ["node", "-e", HARNESS, str(CARD), json.dumps({"zones": zones, "timers": timers})],
+        [
+            "node",
+            "-e",
+            HARNESS,
+            str(CARD),
+            json.dumps({"zones": zones, "timers": timers}),
+        ],
         capture_output=True,
         text=True,
         check=True,
@@ -63,7 +71,11 @@ BOTH_SIDES = [
 
 
 def timer(name, **fields):
-    return {"name": name, "timer_entity": fields.pop("timer_entity", "number.x"), **fields}
+    return {
+        "name": name,
+        "timer_entity": fields.pop("timer_entity", "number.x"),
+        **fields,
+    }
 
 
 def test_second_timer_goes_to_the_other_side_of_a_named_one():
@@ -188,7 +200,12 @@ console.log(JSON.stringify({
 
 
 def run_editor(config, values=None, action="update", freeze=False) -> dict:
-    payload = {"config": config, "values": values or {}, "action": action, "freeze": freeze}
+    payload = {
+        "config": config,
+        "values": values or {},
+        "action": action,
+        "freeze": freeze,
+    }
     result = subprocess.run(
         ["node", "-e", EDITOR_HARNESS, str(CARD), json.dumps(payload)],
         capture_output=True,

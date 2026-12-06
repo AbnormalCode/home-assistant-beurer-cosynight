@@ -23,8 +23,26 @@ a bundled Lovelace card.
   checkbox in the card editor. The Left/Right pillow label can likewise be hidden
   with `show_pillow_label: false`.
 
-### Fixed
+### Changed
 
+- A rejected email and password (the login server answering `invalid_grant`)
+  opens re-authentication and is remembered in the stored login state, so no
+  further password login is sent, even after a restart, until you
+  re-authenticate. Other login errors (outages, rate limits, `invalid_client`)
+  are no longer mistaken for bad credentials and still retry.
+- The setup and re-authentication forms name the cause: wrong credentials, an
+  unconfirmed, locked or deleted account, or an account with no CosyNight
+  blankets (sign in to the CosyNight app 1.8 or later once).
+- The stored login state is written privately (0600) through a temporary file,
+  redirects from Beurer's servers are refused, and removing the integration
+  deletes the stored login state.
+
+Ported from upstream (damonkohler/home-assistant-beurer-cosynight 3.0.0).
+
+### Internal
+
+- Ruff configuration (`py313`), pre-commit hooks and markdownlint settings; the
+  code base is formatted with ruff.
 
 ## [3.1.0] - 2026-12-06
 

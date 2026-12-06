@@ -159,7 +159,9 @@ class LatestDayEnergySensor(_EnergySensor):
     """Energy used on the most recent day with statistics."""
 
     def __init__(self, coordinator, device) -> None:
-        super().__init__(coordinator, device, "energy_latest_day", "Energy (latest day)")
+        super().__init__(
+            coordinator, device, "energy_latest_day", "Energy (latest day)"
+        )
 
     @property
     def native_value(self) -> float | None:

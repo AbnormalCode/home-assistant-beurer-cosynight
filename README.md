@@ -59,6 +59,8 @@ If your Beurer account credentials change or expire, the integration detects the
 2. Click **Re-authenticate** and enter your updated email and password
 3. The integration validates the new credentials and resumes normal operation
 
+If Beurer rejects your email and password, the integration stops sending login attempts until you re-authenticate, so it cannot lock your Beurer account. The form names the cause (wrong credentials, unconfirmed, locked or deleted account, or no CosyNight blankets on the account).
+
 If the new credentials belong to a different account than the original setup, re-authentication is aborted to prevent accidental account switching.
 
 ## Entities

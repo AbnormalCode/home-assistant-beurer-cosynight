@@ -1,0 +1,48 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Beurer CosyNight",
+        "description": "Enter your Beurer CosyNight account credentials.",
+        "data": {
+          "username": "Email",
+          "password": "Password"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Re-authenticate Beurer CosyNight",
+        "description": "The credentials for {name} have expired. Please re-enter your credentials.",
+        "data": {
+          "username": "Email",
+          "password": "Password"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Failed to connect. Please check your network connection.",
+      "invalid_auth": "Beurer did not accept this email and password. Check them and try again.",
+      "unknown": "An unexpected error occurred.",
+      "account_not_confirmed": "Your Beurer account is not confirmed yet. Open the confirmation email from Beurer, then try again.",
+      "account_locked": "Your Beurer account is locked. Unlock it or reset your password in the CosyNight app, then try again.",
+      "pending_deletion": "Your Beurer account or its CosyNight app registration is waiting for deletion, so Beurer refuses the login.",
+      "no_device_access": "You are signed in, but this account has no CosyNight underblanket. Sign in to the CosyNight app (version 1.8 or later) once with this account, check that your blankets are listed there, then try again."
+    },
+    "abort": {
+      "already_configured": "This account is already configured.",
+      "reauth_successful": "Re-authentication successful.",
+      "unique_id_mismatch": "The credentials belong to a different account."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Beurer CosyNight options",
+        "description": "How often to ask the Beurer cloud for each device's status. While a device is heating (or just after you send a command) it is polled every 'heating' interval, or faster for the first five minutes after a command; otherwise every 'idle' interval. Longer intervals are kinder to Beurer's servers. Changes you make here (zones, timer, stop) always update immediately. Heating started from the Beurer app is noticed at the next idle poll.",
+        "data": {
+          "scan_interval": "Poll interval while heating (seconds)",
+          "idle_scan_interval": "Poll interval while idle (seconds)"
+        }
+      }
+    }
+  }
+}
