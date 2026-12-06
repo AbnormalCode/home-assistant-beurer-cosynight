@@ -1158,7 +1158,78 @@ class BeurerCosyNightCard extends HTMLElement {
     return document.createElement("beurer-cosynight-card-editor");
   }
 
-  static getStubConfig() {
+  /**
+   * Pre-fill a new card from this integration's entities: one body and one
+   * feet zone plus the timer controls for every device, if Home Assistant
+   * exposes the entity registry. Falls back to empty rows otherwise.
+   */
+  static getStubConfig(hass) {
+    const found = BeurerCosyNightCard._discoverDevices(hass);
+    if (found.zones.length) {
+      return {
+        title: "Beurer CosyNight",
+        layout: "bed",
+        zones: found.zones,
+        timers: found.timers,
+      };
+    }
+    return BeurerCosyNightCard._emptyStubConfig();
+  }
+
+  static _discoverDevices(hass) {
+    const result = { zones: [], timers: [] };
+    const registry = hass && hass.entities;
+    if (!registry || !hass.states) {
+      return result;
+    }
+
+    const devices = new Map();
+    Object.values(registry)
+      .filter((entry) => entry && entry.platform === "beurer_cosynight" && hass.states[entry.entity_id])
+      .sort((a, b) => a.entity_id.localeCompare(b.entity_id))
+      .forEach((entry) => {
+        const key = entry.device_id || "none";
+        if (!devices.has(key)) {
+          devices.set(key, []);
+        }
+        devices.get(key).push(entry.entity_id);
+      });
+
+    devices.forEach((ids) => {
+      const label = (id) => String(hass.states[id].attributes.friendly_name || id).toLowerCase();
+      const pick = (domain, text) => ids.find((id) => id.startsWith(`${domain}.`) && label(id).includes(text));
+      const name = (id, suffix) => {
+        const full = String(hass.states[id].attributes.friendly_name || id);
+        return full.replace(new RegExp(`\\s*${suffix}\\s*$`, "i"), "").trim() || full;
+      };
+
+      const body = pick("select", "body zone");
+      const feet = pick("select", "feet zone");
+      if (body) {
+        result.zones.push({ name: `${name(body, "zone")}`, entity: body, colour_style: "body" });
+      }
+      if (feet) {
+        result.zones.push({ name: `${name(feet, "zone")}`, entity: feet, colour_style: "feet" });
+      }
+
+      const timer = pick("number", "timer");
+      const remaining = pick("sensor", "remaining time");
+      const stop = pick("button", "stop");
+      if (timer || remaining || stop) {
+        const base = body || feet || timer;
+        const sideName = name(base, "(body|feet)? ?(zone|timer)");
+        result.timers.push({
+          name: sideName,
+          timer_entity: timer || "",
+          timer_sensor_entity: remaining || "",
+          stop_button_entity: stop || "",
+        });
+      }
+    });
+    return result;
+  }
+
+  static _emptyStubConfig() {
     return {
       title: "Beurer CosyNight",
       layout: "bed",
@@ -1183,6 +1254,67 @@ if (!customElements.get("beurer-cosynight-card")) {
 class BeurerCosyNightCardEditor extends HTMLElement {
   set hass(hass) {
     this._hass = hass;
+    this.querySelectorAll("ha-entity-picker").forEach((picker) => {
+      picker.hass = hass;
+    });
+  }
+
+  connectedCallback() {
+    // Home Assistant loads its entity picker lazily. Ask for it, and swap the
+    // plain text boxes for filtered pickers once it is defined.
+    if (customElements.get("ha-entity-picker")) {
+      return;
+    }
+    const load = async () => {
+      try {
+        if (window.loadCardHelpers) {
+          const helpers = await window.loadCardHelpers();
+          const entities = await helpers.createCardElement({ type: "entities", entities: [] });
+          if (entities && entities.constructor && entities.constructor.getConfigElement) {
+            await entities.constructor.getConfigElement();
+          }
+        }
+        await Promise.race([
+          customElements.whenDefined("ha-entity-picker"),
+          new Promise((resolve) => setTimeout(resolve, 3000)),
+        ]);
+      } catch (err) {
+        // Keep the text inputs.
+      }
+      if (customElements.get("ha-entity-picker") && this._config) {
+        this._render();
+      }
+    };
+    load();
+  }
+
+  /** A filtered entity picker, or a plain text box if the picker is not available. */
+  _entityField(cssClass, idx, value, domains, placeholder, width) {
+    if (customElements.get("ha-entity-picker")) {
+      return `<ha-entity-picker class="${cssClass}" data-idx="${idx}" data-domains="${domains.join(",")}" style="display:block;margin-top:4px;"></ha-entity-picker>`;
+    }
+    return `<input type="text" class="${cssClass}" data-idx="${idx}" value="${value || ""}" style="width: ${width}px; padding: 4px; margin: 0 8px;" placeholder="${placeholder}">`;
+  }
+
+  /** Wire up any pickers just rendered: filter by domain, set value, report changes. */
+  _initPickers(containerSelector, values) {
+    this.querySelectorAll(`${containerSelector} ha-entity-picker`).forEach((picker) => {
+      const idx = Number(picker.getAttribute("data-idx"));
+      const cssClass = picker.className;
+      picker.hass = this._hass;
+      picker.includeDomains = picker.getAttribute("data-domains").split(",");
+      picker.allowCustomEntity = true;
+      picker.label = picker.getAttribute("data-label") || "";
+      picker.value = values(cssClass, idx) || "";
+      picker.addEventListener("value-changed", (ev) => {
+        ev.stopPropagation();
+        const next = ev.detail.value || "";
+        if (picker.value !== next) {
+          picker.value = next;
+        }
+        this._updateConfig();
+      });
+    });
   }
 
   setHass(hass) {
@@ -1340,7 +1472,7 @@ class BeurerCosyNightCardEditor extends HTMLElement {
               <label>Name: <input type="text" class="zone-name" data-idx="${idx}" value="${zone.name || ""}" style="width: 150px; padding: 4px; margin: 0 8px;"></label>
             </div>
             <div>
-              <label>Entity: <input type="text" class="zone-entity" data-idx="${idx}" value="${zone.entity || ""}" style="width: 200px; padding: 4px; margin: 0 8px;" placeholder="select.zone"></label>
+              <label>Entity: ${this._entityField("zone-entity", idx, zone.entity, ["select", "input_select"], "select.zone", 200)}</label>
             </div>
             <div>
               <label>Colour Style: <select class="zone-colour-style" data-idx="${idx}" style="padding: 4px; margin: 0 8px;">${styleOptions}</select></label>
@@ -1351,9 +1483,10 @@ class BeurerCosyNightCardEditor extends HTMLElement {
       })
       .join("");
 
-    this.querySelectorAll(".zone-name, .zone-entity, .zone-colour-style").forEach((input) => {
+    this.querySelectorAll(".zone-name, input.zone-entity, .zone-colour-style").forEach((input) => {
       input.addEventListener("change", () => this._updateConfig());
     });
+    this._initPickers("#zones-container", (cssClass, idx) => (this._zones[idx] || {}).entity);
 
     this.querySelectorAll(".remove-zone").forEach((btn) => {
       btn.addEventListener("click", (e) => {
@@ -1389,21 +1522,29 @@ class BeurerCosyNightCardEditor extends HTMLElement {
             </select></label>
           </div>
           <div>
-            <label>Timer Duration Entity: <input type="text" class="timer-select" data-idx="${idx}" value="${timer.timer_entity || timer.timer_select_entity || ""}" style="width: 240px; padding: 4px; margin: 0 8px;" placeholder="number.left_side_timer"></label>
+            <label>Timer Duration Entity: ${this._entityField("timer-select", idx, timer.timer_entity || timer.timer_select_entity, ["number", "input_number", "select", "input_select"], "number.left_side_timer", 240)}</label>
           </div>
           <div>
-            <label>Timer Sensor Entity: <input type="text" class="timer-sensor" data-idx="${idx}" value="${timer.timer_sensor_entity || ""}" style="width: 240px; padding: 4px; margin: 0 8px;" placeholder="sensor.timer"></label>
+            <label>Timer Sensor Entity: ${this._entityField("timer-sensor", idx, timer.timer_sensor_entity, ["sensor"], "sensor.timer", 240)}</label>
           </div>
           <div>
-            <label>Stop Button Entity: <input type="text" class="timer-stop" data-idx="${idx}" value="${timer.stop_button_entity || ""}" style="width: 240px; padding: 4px; margin: 0 8px;" placeholder="button.stop"></label>
+            <label>Stop Button Entity: ${this._entityField("timer-stop", idx, timer.stop_button_entity, ["button", "input_button"], "button.stop", 240)}</label>
             <button class="remove-timer" data-idx="${idx}" style="padding: 4px 8px; margin-left: 8px;">Remove</button>
           </div>
         </div>
       `)
       .join("");
 
-    this.querySelectorAll(".timer-name, .timer-side, .timer-select, .timer-sensor, .timer-stop").forEach((input) => {
+    this.querySelectorAll(".timer-name, .timer-side, input.timer-select, input.timer-sensor, input.timer-stop").forEach((input) => {
       input.addEventListener("change", () => this._updateConfig());
+    });
+    this._initPickers("#timers-container", (cssClass, idx) => {
+      const timer = this._timers[idx] || {};
+      return {
+        "timer-select": timer.timer_entity || timer.timer_select_entity,
+        "timer-sensor": timer.timer_sensor_entity,
+        "timer-stop": timer.stop_button_entity,
+      }[cssClass];
     });
 
     this.querySelectorAll(".remove-timer").forEach((btn) => {
@@ -1448,7 +1589,7 @@ class BeurerCosyNightCardEditor extends HTMLElement {
     const showPillowTimer = pillowToggle ? pillowToggle.checked : this._showPillowTimer;
     const zones = this._zones.map((zone, idx) => ({
       name: this.querySelector(`.zone-name[data-idx="${idx}"]`)?.value || zone.name,
-      entity: this.querySelector(`.zone-entity[data-idx="${idx}"]`)?.value || zone.entity,
+      entity: this.querySelector(`.zone-entity[data-idx="${idx}"]`)?.value ?? zone.entity,
       colour_style: this.querySelector(`.zone-colour-style[data-idx="${idx}"]`)?.value || this._normaliseColourStyle(zone),
     }));
 
@@ -1457,9 +1598,9 @@ class BeurerCosyNightCardEditor extends HTMLElement {
       const side = sideInput ? sideInput.value : beurerExplicitSide(timer.side);
       const next = {
         name: this.querySelector(`.timer-name[data-idx="${idx}"]`)?.value || timer.name || "Timer",
-        timer_entity: this.querySelector(`.timer-select[data-idx="${idx}"]`)?.value || timer.timer_entity || timer.timer_select_entity,
-        timer_sensor_entity: this.querySelector(`.timer-sensor[data-idx="${idx}"]`)?.value || timer.timer_sensor_entity,
-        stop_button_entity: this.querySelector(`.timer-stop[data-idx="${idx}"]`)?.value || timer.stop_button_entity,
+        timer_entity: this.querySelector(`.timer-select[data-idx="${idx}"]`)?.value ?? (timer.timer_entity || timer.timer_select_entity),
+        timer_sensor_entity: this.querySelector(`.timer-sensor[data-idx="${idx}"]`)?.value ?? timer.timer_sensor_entity,
+        stop_button_entity: this.querySelector(`.timer-stop[data-idx="${idx}"]`)?.value ?? timer.stop_button_entity,
       };
       if (side) {
         next.side = side;

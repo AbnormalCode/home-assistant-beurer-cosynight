@@ -7,6 +7,10 @@ a bundled Lovelace card.
 
 ### Added
 
+- Card: a new card is pre-filled with your Beurer entities (body and feet zones,
+  timer, remaining time and stop button for each device), and the editor's
+  entity fields are now Home Assistant entity pickers filtered to the right
+  domain instead of free-text boxes.
 - Card: each pillow now shows a live countdown while that side is heating, and
   "Next: 30m" (the chosen duration) when idle, so it is clear how long a level
   change will heat for. Turn it off with `show_pillow_timer: false` or the new
