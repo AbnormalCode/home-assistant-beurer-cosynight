@@ -77,12 +77,19 @@ class FirmwareUpdateSensor(_AccountBinarySensor):
         return device.requiresUpdate if device else None
 
     @property
-    def extra_state_attributes(self) -> dict[str, str | None]:
+    def extra_state_attributes(self) -> dict[str, str] | None:
         device = self._device()
-        return {
-            "installed_firmware": device.deviceFirmware if device else None,
-            "available_firmware": device.availableFirmware if device else None,
+        if device is None:
+            return None
+        attrs = {
+            key: value
+            for key, value in (
+                ("installed_firmware", device.deviceFirmware),
+                ("available_firmware", device.availableFirmware),
+            )
+            if value is not None
         }
+        return attrs or None
 
 
 class ActiveDeviceSensor(_AccountBinarySensor):

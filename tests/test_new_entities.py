@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -118,13 +119,35 @@ class TestFirmwareSensors:
         account.data = None
         sensor = FirmwareVersionSensor(account, device)
         assert sensor.native_value is None
-        assert sensor.extra_state_attributes == {"available_firmware": None}
+        assert sensor.extra_state_attributes is None
+
+    def test_version_sensor_server_has_no_firmware_data(self, account, device):
+        """The server doesn't send a firmware version for every device.
+
+        No attribute should be reported rather than a null one.
+        """
+        account.data.devices[device.id] = dataclasses.replace(
+            device, deviceFirmware=None, availableFirmware=None
+        )
+        sensor = FirmwareVersionSensor(account, device)
+        assert sensor.native_value is None
+        assert sensor.extra_state_attributes is None
 
     def test_update_binary_sensor(self, account, device):
         sensor = FirmwareUpdateSensor(account, device)
         assert sensor.is_on is True
         assert sensor.device_class == BinarySensorDeviceClass.UPDATE
-        assert sensor.extra_state_attributes["available_firmware"] == "1.1.0.0"
+        assert sensor.extra_state_attributes == {
+            "installed_firmware": "1.0.0.0",
+            "available_firmware": "1.1.0.0",
+        }
+
+    def test_update_binary_sensor_server_has_no_firmware_data(self, account, device):
+        account.data.devices[device.id] = dataclasses.replace(
+            device, deviceFirmware=None, availableFirmware=None
+        )
+        sensor = FirmwareUpdateSensor(account, device)
+        assert sensor.extra_state_attributes is None
 
     def test_update_binary_sensor_off_and_unknown(self, account, device):
         sensor = FirmwareUpdateSensor(account, device)
