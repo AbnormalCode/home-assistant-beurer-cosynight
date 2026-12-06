@@ -3,6 +3,14 @@
 This fork tracks upstream (damonkohler/home-assistant-beurer-cosynight) and adds
 a bundled Lovelace card.
 
+## [Unreleased]
+
+### Fixed
+
+- The timer now defaults to 30 minutes, matching the card. It defaulted to 60,
+  so changing a level before choosing a duration heated for an hour. A value
+  you have already set is kept.
+
 ## [3.1.0] - 2026-12-06
 
 ### Added

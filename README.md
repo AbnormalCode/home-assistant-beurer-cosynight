@@ -69,7 +69,7 @@ Each connected mattress pad creates the following entities, named after the devi
 |--------|------|-------------------|-------------|
 | **Body Zone** | Select (0–9) | `select.left_side_body_zone` | Heating level for the body zone. `0` is off. |
 | **Feet Zone** | Select (0–9) | `select.left_side_feet_zone` | Heating level for the feet zone. `0` is off. |
-| **Timer** | Number (1–720 min) | `number.left_side_timer` | Session duration in minutes. Defaults to 60. |
+| **Timer** | Number (1–720 min) | `number.left_side_timer` | Session duration in minutes. Defaults to 30. |
 | **Remaining Time** | Sensor (seconds) | `sensor.left_side_remaining_time` | Time remaining in the current heating session. |
 | **Stop** | Button | `button.left_side_stop` | Immediately stops the active heating session. |
 | **Schedule …** | Switch | `switch.left_side_schedule_mon_fri_23_00_03_00` | One per heating schedule; switches it on or off. Attributes list the days and periods. |

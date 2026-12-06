@@ -6,7 +6,7 @@ SECONDS_PER_MINUTE = 60
 
 TIMER_MIN_MINUTES = 1
 TIMER_MAX_MINUTES = 720  # The device supports countdown timers of up to 12 hours
-TIMER_DEFAULT_MINUTES = 60
+TIMER_DEFAULT_MINUTES = 30
 
 TIMETABLE_UNIQUE_ID_PREFIX = "beurer_cosynight_timetable_"
 
