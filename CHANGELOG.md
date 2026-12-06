@@ -3,7 +3,7 @@
 This fork tracks upstream (damonkohler/home-assistant-beurer-cosynight) and adds
 a bundled Lovelace card.
 
-## [Unreleased]
+## [3.2.0] - 2026-12-06
 
 ### Fixed
 
