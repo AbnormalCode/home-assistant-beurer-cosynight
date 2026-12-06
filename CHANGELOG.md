@@ -13,6 +13,10 @@ a bundled Lovelace card.
 
 ### Added
 
+- Card: the label on each pillow is now that side's timer name (the device name
+  on an auto-populated card), falling back to Left/Right. New option
+  `zone_label: type` (and a dropdown in the editor) shows just "Body" / "Feet"
+  on the zones instead of the full zone name.
 - Card: a new card is pre-filled with your Beurer entities (body and feet zones,
   timer, remaining time and stop button for each device), and the editor's
   entity fields are now Home Assistant entity pickers filtered to the right

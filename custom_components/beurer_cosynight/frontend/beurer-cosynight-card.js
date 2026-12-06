@@ -235,6 +235,27 @@ class BeurerCosyNightCard extends HTMLElement {
     );
   }
 
+  /**
+   * The label on a pillow: the name of that side's timer row (the device name
+   * for an auto-populated card), falling back to Left/Right when the timer has
+   * no name of its own.
+   */
+  _pillowLabel(side, timer) {
+    const named = timer && String(timer.name || "").trim();
+    if (named && named.toLowerCase() !== "timer") {
+      return named;
+    }
+    return this._sideLabel(side);
+  }
+
+  /** Zone heading: its configured name, or just "Body" / "Feet" if `zone_label: type`. */
+  _zoneLabel(zone) {
+    if (String(this._config.zone_label || "").toLowerCase() === "type") {
+      return this._normaliseColourStyle(zone) === "feet" ? "Feet" : "Body";
+    }
+    return zone.name || zone.entity;
+  }
+
   _sideLabel(side) {
     if (side === "left") {
       return "Left";
@@ -477,7 +498,7 @@ class BeurerCosyNightCard extends HTMLElement {
         `<span class="seg${index < filled ? " seg--on" : ""}"></span>`
       ).join("");
 
-      const name = this._esc(zone.name || zone.entity);
+      const name = this._esc(this._zoneLabel(zone));
       const entity = this._esc(zone.entity);
       const levelText = info.value === null ? "–" : String(info.value);
 
@@ -569,7 +590,7 @@ class BeurerCosyNightCard extends HTMLElement {
       .map((side, index) => {
         const timer = layout.timerRows.length ? layout.timerRows[0][index] : null;
         return `<div class="pillow">${
-          this._config.show_pillow_label !== false ? `<span>${this._esc(this._sideLabel(side))}</span>` : ""
+          this._config.show_pillow_label !== false ? `<span>${this._esc(this._pillowLabel(side, timer))}</span>` : ""
         }${
           timer && this._config.show_pillow_timer !== false ? `<span class="pillow-time"></span>` : ""
         }</div>`;
@@ -1172,6 +1193,7 @@ class BeurerCosyNightCard extends HTMLElement {
       return {
         title: "Beurer CosyNight",
         layout: "bed",
+        zone_label: "type",
         zones: found.zones,
         timers: found.timers,
       };
@@ -1341,6 +1363,10 @@ class BeurerCosyNightCardEditor extends HTMLElement {
     return String(this._config.layout || "bed").toLowerCase() === "plain" ? "plain" : "bed";
   }
 
+  get _zoneLabelMode() {
+    return String(this._config.zone_label || "").toLowerCase() === "type" ? "type" : "name";
+  }
+
   get _showPillowLabel() {
     return this._config.show_pillow_label !== false;
   }
@@ -1410,7 +1436,17 @@ class BeurerCosyNightCardEditor extends HTMLElement {
         <div style="margin-bottom: 8px;">
           <label>
             <input type="checkbox" id="show-pillow-label"${this._showPillowLabel ? " checked" : ""}>
-            Show the side label (Left / Right) on the pillows
+            Show the device label (or Left / Right) on the pillows
+          </label>
+        </div>
+
+        <div style="margin-bottom: 16px;">
+          <label>
+            Zone labels:
+            <select id="zone-label" style="padding: 6px; margin-left: 8px;">
+              <option value="name"${this._zoneLabelMode === "name" ? " selected" : ""}>Zone name (as configured)</option>
+              <option value="type"${this._zoneLabelMode === "type" ? " selected" : ""}>Just "Body" / "Feet"</option>
+            </select>
           </label>
         </div>
 
@@ -1445,6 +1481,7 @@ class BeurerCosyNightCardEditor extends HTMLElement {
     const layoutSelect = this.querySelector("#layout");
     layoutSelect.addEventListener("change", () => this._updateConfig());
     this.querySelector("#show-pillow-label").addEventListener("change", () => this._updateConfig());
+    this.querySelector("#zone-label").addEventListener("change", () => this._updateConfig());
     this.querySelector("#show-pillow-timer").addEventListener("change", () => this._updateConfig());
 
     const addZoneBtn = this.querySelector("#add-zone");
@@ -1586,6 +1623,8 @@ class BeurerCosyNightCardEditor extends HTMLElement {
   _updateConfig() {
     const title = this.querySelector("#title").value;
     const layout = this.querySelector("#layout")?.value || this._layout;
+    const zoneLabelInput = this.querySelector("#zone-label");
+    const zoneLabel = zoneLabelInput ? zoneLabelInput.value : this._zoneLabelMode;
     const labelToggle = this.querySelector("#show-pillow-label");
     const showPillowLabel = labelToggle ? labelToggle.checked : this._showPillowLabel;
     const pillowToggle = this.querySelector("#show-pillow-timer");
@@ -1616,6 +1655,7 @@ class BeurerCosyNightCardEditor extends HTMLElement {
       title,
       layout,
       show_pillow_label: showPillowLabel,
+      zone_label: zoneLabel,
       show_pillow_timer: showPillowTimer,
       zones,
       timers,
