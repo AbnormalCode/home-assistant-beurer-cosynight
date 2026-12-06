@@ -16,6 +16,87 @@ function beurerExplicitSide(value) {
 class BeurerCosyNightCard extends HTMLElement {
   _lastSig = null;
   _pendingOptions = new WeakMap();
+  _pillowInfo = [];
+  _ticker = null;
+
+  connectedCallback() {
+    this._startTicker();
+  }
+
+  disconnectedCallback() {
+    if (this._ticker) {
+      clearInterval(this._ticker);
+      this._ticker = null;
+    }
+  }
+
+  _startTicker() {
+    if (!this._ticker) {
+      this._ticker = setInterval(() => this._tick(), 1000);
+    }
+  }
+
+  /** Update the pillow countdowns once a second between state updates. */
+  _tick() {
+    if (!this._root) {
+      return;
+    }
+    this._root.querySelectorAll(".pillow-time").forEach((el, index) => {
+      const info = this._pillowInfo[index];
+      if (!info) {
+        return;
+      }
+      let text = info.idleText;
+      let running = false;
+      if (info.end !== null) {
+        const seconds = Math.max(0, Math.round((info.end - Date.now()) / 1000));
+        if (seconds > 0) {
+          text = this._formatCountdown(seconds);
+          running = true;
+        }
+      }
+      if (el.textContent !== text) {
+        el.textContent = text;
+      }
+      el.classList.toggle("pillow-time--running", running);
+    });
+  }
+
+  _formatCountdown(totalSeconds) {
+    const hours = Math.floor(totalSeconds / 3600);
+    const minutes = Math.floor((totalSeconds % 3600) / 60);
+    const secs = totalSeconds % 60;
+    const pad = (n) => String(n).padStart(2, "0");
+    return hours > 0 ? `${hours}:${pad(minutes)}:${pad(secs)}` : `${minutes}:${pad(secs)}`;
+  }
+
+  /**
+   * What a pillow shows for a side's timer: a live countdown while heating,
+   * otherwise how long the next session will run for.
+   */
+  _pillowTimerInfo(timer) {
+    if (!timer) {
+      return { end: null, idleText: "" };
+    }
+    const sensor = timer.timer_sensor_entity ? this._hass.states[timer.timer_sensor_entity] : undefined;
+    const remaining = sensor ? Number.parseFloat(sensor.state) : NaN;
+    let end = null;
+    if (Number.isFinite(remaining) && remaining > 0) {
+      const updated = Date.parse(sensor.last_updated);
+      end = (Number.isFinite(updated) ? updated : Date.now()) + remaining * 1000;
+    }
+
+    const durationEntity = timer.timer_entity || timer.timer_select_entity;
+    const durationState = durationEntity ? this._hass.states[durationEntity] : undefined;
+    let idleText = "";
+    if (durationState) {
+      const minutes = Number.parseFloat(durationState.state);
+      idleText = Number.isFinite(minutes)
+        ? `Next: ${this._formatMinutes(minutes)}`
+        : `Next: ${durationState.state}`;
+    }
+    return { end, idleText };
+  }
 
   setConfig(config) {
     this._config = config || {};
@@ -482,13 +563,22 @@ class BeurerCosyNightCard extends HTMLElement {
 
     const columns = layout.sides.length;
     const pillowsMarkup = layout.sides
-      .map((side) => `<div class="pillow"><span>${this._esc(this._sideLabel(side))}</span></div>`)
+      .map((side, index) => {
+        const timer = layout.timerRows.length ? layout.timerRows[0][index] : null;
+        return `<div class="pillow"><span>${this._esc(this._sideLabel(side))}</span>${
+          timer ? `<span class="pillow-time"></span>` : ""
+        }</div>`;
+      })
       .join("");
+    this._pillowInfo = layout.sides.map((side, index) =>
+      this._pillowTimerInfo(layout.timerRows.length ? layout.timerRows[0][index] : null)
+    );
     const zonesMarkup = layout.rows.map((row) => row.map(renderZone).join("")).join("");
     const timersMarkup = layout.timerRows.map((row) => row.map(renderTimer).join("")).join("");
 
     if (!rebuildLayout) {
       this._updateDisplayedState(zonesMarkup, timersMarkup);
+      this._tick();
       return;
     }
 
@@ -567,11 +657,13 @@ class BeurerCosyNightCard extends HTMLElement {
         }
 
         .pillow {
-          height: 42px;
+          height: 54px;
           border-radius: 24px;
           display: flex;
+          flex-direction: column;
           align-items: center;
           justify-content: center;
+          gap: 1px;
           font-size: 0.72rem;
           font-weight: 700;
           letter-spacing: 0.1em;
@@ -582,6 +674,19 @@ class BeurerCosyNightCard extends HTMLElement {
             inset 0 2px 0 rgba(255, 255, 255, 0.95),
             inset 0 -8px 14px rgba(34, 48, 63, 0.07),
             0 2px 5px rgba(0, 0, 0, 0.16);
+        }
+
+        .pillow-time {
+          font-size: 0.85rem;
+          letter-spacing: 0.02em;
+          text-transform: none;
+          font-variant-numeric: tabular-nums;
+          color: rgba(34, 48, 63, 0.55);
+        }
+
+        .pillow-time--running {
+          font-size: 1.05rem;
+          color: #d9731a;
         }
 
         .zone {
@@ -928,7 +1033,7 @@ class BeurerCosyNightCard extends HTMLElement {
           }
 
           .pillow {
-            height: 34px;
+            height: 46px;
           }
         }
       </style>
@@ -971,6 +1076,9 @@ class BeurerCosyNightCard extends HTMLElement {
         }
       });
     });
+
+    this._startTicker();
+    this._tick();
   }
 
   _updateDisplayedState(zonesMarkup, timersMarkup) {

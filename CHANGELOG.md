@@ -5,6 +5,12 @@ a bundled Lovelace card.
 
 ## [Unreleased]
 
+### Added
+
+- Card: each pillow now shows a live countdown while that side is heating, and
+  "Next: 30m" (the chosen duration) when idle, so it is clear how long a level
+  change will heat for.
+
 ### Fixed
 
 - The timer now defaults to 30 minutes, matching the card. It defaulted to 60,
