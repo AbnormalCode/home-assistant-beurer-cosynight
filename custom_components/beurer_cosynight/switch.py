@@ -81,7 +81,9 @@ async def async_setup_entry(
     entry.async_on_unload(account.async_add_listener(_sync))
 
 
-class TimetableSwitch(CoordinatorEntity[BeurerCosyNightAccountCoordinator], SwitchEntity):
+class TimetableSwitch(
+    CoordinatorEntity[BeurerCosyNightAccountCoordinator], SwitchEntity
+):
     """Enable or disable one of the device's heating timetables."""
 
     _attr_has_entity_name = True

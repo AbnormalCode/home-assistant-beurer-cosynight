@@ -100,7 +100,9 @@ class TestSchemas:
             }
         )
         assert data["weekdays"] == ["mon"]
-        assert data["slots"] == [{"start": "22:00", "end": "06:30", "body": 5, "feet": 3}]
+        assert data["slots"] == [
+            {"start": "22:00", "end": "06:30", "body": 5, "feet": 3}
+        ]
 
     @pytest.mark.parametrize(
         "bad",
@@ -233,7 +235,9 @@ class TestSetTimetable:
         env.account.data.timetables.clear()
         with pytest.raises(HomeAssistantError, match="no longer exists"):
             await env.handlers["set_timetable"](
-                call({"entity_id": "switch.sched", "weekdays": ["mon"], "slots": [SLOT]})
+                call(
+                    {"entity_id": "switch.sched", "weekdays": ["mon"], "slots": [SLOT]}
+                )
             )
 
 

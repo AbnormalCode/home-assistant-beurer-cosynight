@@ -35,6 +35,7 @@ from .beurer_cosynight import (
     AiohttpClient,
     ApiError,
     AuthError,
+    forget_login_state,
     BeurerCosyNight,
     Quickstart,
     Timetable,
@@ -64,6 +65,7 @@ from .coordinator import (
     BeurerCosyNightCoordinator,
     BeurerCosyNightMetricsCoordinator,
 )
+from .helpers import token_path_for
 from .number import TimerNumber
 
 _LOGGER = logging.getLogger(__name__)
@@ -98,6 +100,7 @@ STATIC_REGISTERED_KEY = "static_registered"
 STARTUP_LISTENER_KEY = "startup_listener"
 LOVELACE_RETRY_MAX = 5
 LOVELACE_RETRY_DELAY = 2
+
 
 def _hhmm(value: object) -> str:
     """Validate a time of day and return it as ``HH:MM``."""
@@ -238,9 +241,7 @@ async def _async_register_card(hass: HomeAssistant) -> None:
         try:
             await hass.http.async_register_static_paths(
                 [
-                    StaticPathConfig(
-                        CARD_URL, str(frontend_file), cache_headers=False
-                    ),
+                    StaticPathConfig(CARD_URL, str(frontend_file), cache_headers=False),
                     StaticPathConfig(
                         CARD_URL_ALIAS, str(frontend_file), cache_headers=False
                     ),
@@ -284,7 +285,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up Beurer CosyNight from a config entry."""
     username = entry.data[CONF_USERNAME]
     password = entry.data[CONF_PASSWORD]
-    token_path = hass.config.path(f".storage/beurer_cosynight_{entry.entry_id}")
+    token_path = token_path_for(hass, entry.entry_id)
 
     session = async_get_clientsession(hass)
     client = AiohttpClient(session)
@@ -541,6 +542,13 @@ def _async_register_services(hass: HomeAssistant) -> None:
     for name, (handler, schema) in handlers.items():
         if not hass.services.has_service(DOMAIN, name):
             hass.services.async_register(DOMAIN, name, handler, schema=schema)
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Delete the entry's stored login state when the entry is removed."""
+    await hass.async_add_executor_job(
+        forget_login_state, token_path_for(hass, entry.entry_id)
+    )
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

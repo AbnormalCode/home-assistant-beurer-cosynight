@@ -20,7 +20,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
 from . import beurer_cosynight
-from .beurer_cosynight import WEEKDAYS, Timetable, TimetableSetting
+from .beurer_cosynight import Timetable, TimetableSetting
 from .const import DOMAIN
 from .coordinator import BeurerCosyNightAccountCoordinator
 from .helpers import device_info_for
@@ -110,7 +110,9 @@ def parse_levels(summary: str | None) -> tuple[int, int]:
     body = re.search(r"body\D{0,3}(\d)", text, re.IGNORECASE)
     feet = re.search(r"feet\D{0,3}(\d)", text, re.IGNORECASE)
     if not body and not feet:
-        raise HomeAssistantError(f"Can't read heating levels from {text!r}. {_LEVEL_HINT}")
+        raise HomeAssistantError(
+            f"Can't read heating levels from {text!r}. {_LEVEL_HINT}"
+        )
     return (int(body[1]) if body else 0, int(feet[1]) if feet else 0)
 
 
@@ -139,7 +141,9 @@ def parse_weekdays(rrule: str, default: list[int]) -> list[int]:
 
 def _local(value: Any) -> datetime.datetime:
     if not isinstance(value, datetime.datetime):
-        raise HomeAssistantError("Heating periods need a start and end time, not all-day.")
+        raise HomeAssistantError(
+            "Heating periods need a start and end time, not all-day."
+        )
     tz = dt_util.get_default_time_zone()
     return value.replace(tzinfo=tz) if value.tzinfo is None else value.astimezone(tz)
 
@@ -303,7 +307,9 @@ class ScheduleCalendar(
         raise HomeAssistantError("This schedule no longer exists.")
 
     @staticmethod
-    def _reject_partial(recurrence_id: str | None, recurrence_range: str | None) -> None:
+    def _reject_partial(
+        recurrence_id: str | None, recurrence_range: str | None
+    ) -> None:
         if recurrence_id or recurrence_range:
             raise HomeAssistantError(
                 "Beurer schedules repeat every week, so a single occurrence can't be "
@@ -334,7 +340,11 @@ class ScheduleCalendar(
     async def async_create_event(self, **kwargs: Any) -> None:
         """Create a new weekly schedule with one heating period."""
         start, end, body, feet, weekdays = parse_period(kwargs)
-        known = {t.id for t in self.coordinator.data.timetables} if self.coordinator.data else set()
+        known = (
+            {t.id for t in self.coordinator.data.timetables}
+            if self.coordinator.data
+            else set()
+        )
         await self._save(
             Timetable(
                 id=None,
@@ -346,7 +356,9 @@ class ScheduleCalendar(
             )
         )
         # Make sure the new schedule is on, so that it shows up here.
-        for created in self.coordinator.data.timetables if self.coordinator.data else []:
+        for created in (
+            self.coordinator.data.timetables if self.coordinator.data else []
+        ):
             if created.id not in known and not created.active:
                 await self.coordinator.async_call(
                     self._hub.set_timetable_active, created.id, True

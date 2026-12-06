@@ -289,7 +289,9 @@ class TestTimetableSwitch:
 
 class TestSwitchPlatform:
     def setup_platform(self, mock_hass, account, device):
-        mock_hass.data = {DOMAIN: {"e1": {"account_coordinator": account, "hub": MagicMock()}}}
+        mock_hass.data = {
+            DOMAIN: {"e1": {"account_coordinator": account, "hub": MagicMock()}}
+        }
         entry = MagicMock()
         entry.entry_id = "e1"
         added: list = []

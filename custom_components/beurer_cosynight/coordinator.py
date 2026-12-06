@@ -147,7 +147,9 @@ class BeurerCosyNightCoordinator(DataUpdateCoordinator[Status]):
         if self.last_command_at is not None:
             since = time.monotonic() - self.last_command_at
             if since < COMMAND_FAST_WINDOW:
-                return min(self.active_interval, timedelta(seconds=COMMAND_FAST_INTERVAL))
+                return min(
+                    self.active_interval, timedelta(seconds=COMMAND_FAST_INTERVAL)
+                )
             if since < COMMAND_MEDIUM_WINDOW:
                 return min(
                     self.active_interval, timedelta(seconds=COMMAND_MEDIUM_INTERVAL)

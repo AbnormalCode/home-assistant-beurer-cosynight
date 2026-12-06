@@ -100,10 +100,24 @@ class TestAuth:
 
     async def test_bad_credentials_http_400_is_auth_error(self):
         client = FakeHttpClient()
-        client.add_error(ApiError("HTTP 400: invalid_grant", status=400))
+        client.add_error(
+            ApiError("HTTP 400: invalid_grant", status=400, error="invalid_grant")
+        )
         hub = BeurerCosyNight(client, token_path="/dev/null")
         with pytest.raises(AuthError):
             await hub.authenticate("u", "wrong")
+
+    async def test_other_http_400_is_not_auth_error(self):
+        """invalid_client and friends say nothing about the user's password."""
+        client = FakeHttpClient()
+        client.add_error(
+            ApiError("HTTP 400: invalid_client", status=400, error="invalid_client")
+        )
+        hub = BeurerCosyNight(client, token_path="/dev/null")
+        with pytest.raises(ApiError) as excinfo:
+            await hub.authenticate("u", "pw")
+        assert not isinstance(excinfo.value, AuthError)
+        assert hub._rejection is None
 
     async def test_server_error_is_not_auth_error(self):
         client = FakeHttpClient()
@@ -164,7 +178,9 @@ class TestAuth:
 
     async def test_token_persisted_round_trip(self, tmp_path):
         path = str(tmp_path / "t")
-        hub1 = BeurerCosyNight(FakeHttpClient([TOKEN_RESPONSE, {}, {}]), token_path=path)
+        hub1 = BeurerCosyNight(
+            FakeHttpClient([TOKEN_RESPONSE, {}, {}]), token_path=path
+        )
         await hub1.authenticate("u", "p")
         client2 = FakeHttpClient()
         hub2 = BeurerCosyNight(client2, token_path=path)
@@ -363,7 +379,9 @@ class TestTimetables:
 
     async def test_save_timetable_rejects_bad_time(self):
         hub, client = make_hub([{}])
-        bad = Timetable(None, "d1", True, [1], [TimetableSetting("25:00", "03:00", 1)], [])
+        bad = Timetable(
+            None, "d1", True, [1], [TimetableSetting("25:00", "03:00", 1)], []
+        )
         with pytest.raises(ValueError):
             await hub.save_timetable(bad)
         assert client.requests == []
@@ -371,7 +389,10 @@ class TestTimetables:
     async def test_delete_timetable(self):
         hub, client = make_hub([{}])
         await hub.delete_timetable("t1")
-        assert client.requests[0][0:2] == ("DELETE", f"{API}/api/v2/Device/Timetable?id=t1")
+        assert client.requests[0][0:2] == (
+            "DELETE",
+            f"{API}/api/v2/Device/Timetable?id=t1",
+        )
 
     async def test_set_timetable_active(self):
         hub, client = make_hub([TIMETABLES])
@@ -477,7 +498,7 @@ class TestAiohttpClient:
         client, session = _client_with(_Resp(200, '{"a": 1}'))
         assert await client.get("http://x", headers={"h": "v"}, timeout=5) == {"a": 1}
         session.request.assert_called_once_with(
-            "GET", "http://x", headers={"h": "v"}, timeout=5
+            "GET", "http://x", headers={"h": "v"}, timeout=5, allow_redirects=False
         )
 
     async def test_empty_body_is_empty_dict(self):
@@ -496,7 +517,9 @@ class TestAiohttpClient:
 
     async def test_error_status_keeps_code_and_detail(self):
         client, _ = _client_with(
-            _Resp(400, '{"error": "invalid_grant", "error_description": "bad password"}')
+            _Resp(
+                400, '{"error": "invalid_grant", "error_description": "bad password"}'
+            )
         )
         with pytest.raises(ApiError) as err:
             await client.post("http://x", data={"a": "b"})
@@ -518,4 +541,7 @@ class TestAiohttpClient:
         client, session = _client_with(_Resp(200, "{}"))
         await client.patch("http://x", json={"k": 1})
         await client.delete("http://x")
-        assert [c.args[0] for c in session.request.call_args_list] == ["PATCH", "DELETE"]
+        assert [c.args[0] for c in session.request.call_args_list] == [
+            "PATCH",
+            "DELETE",
+        ]
