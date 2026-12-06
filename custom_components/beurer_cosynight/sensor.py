@@ -99,9 +99,11 @@ class FirmwareVersionSensor(
         return device.deviceFirmware if device else None
 
     @property
-    def extra_state_attributes(self) -> dict[str, str | None]:
+    def extra_state_attributes(self) -> dict[str, str] | None:
         device = self._device()
-        return {"available_firmware": device.availableFirmware if device else None}
+        if device is None or device.availableFirmware is None:
+            return None
+        return {"available_firmware": device.availableFirmware}
 
 
 def _month_days(
