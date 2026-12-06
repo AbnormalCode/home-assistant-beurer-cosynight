@@ -5,6 +5,11 @@ a bundled Lovelace card.
 
 ## [Unreleased]
 
+### Fixed
+
+- Card: zones with no Left/Right hint in their name (for example "Morgan's Side")
+  put every body zone on one side and every feet zone on the other. They are now
+  paired up per side.
 ### Added
 
 - Card: a new card is pre-filled with your Beurer entities (body and feet zones,

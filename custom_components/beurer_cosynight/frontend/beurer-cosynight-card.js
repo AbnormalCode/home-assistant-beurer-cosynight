@@ -358,11 +358,14 @@ class BeurerCosyNightCard extends HTMLElement {
     const wantTwoSides = entries.length > 1 || timerEntries.length > 1;
     const sides = detected.length ? detected : wantTwoSides ? ["side-1", "side-2"] : ["side-1"];
 
-    let cursor = 0;
+    // Zones with no side hint are dealt out across the sides separately for
+    // each row (body, feet), so the first body and first feet zone share a side.
+    const cursors = {};
     entries.forEach((entry) => {
       if (!entry.side || sides.indexOf(entry.side) === -1) {
-        entry.side = sides[cursor % sides.length];
-        cursor += 1;
+        const used = cursors[entry.rowKey] || 0;
+        entry.side = sides[used % sides.length];
+        cursors[entry.rowKey] = used + 1;
       }
     });
 
