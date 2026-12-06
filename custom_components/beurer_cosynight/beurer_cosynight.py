@@ -9,13 +9,17 @@ Talks to the Beurer "connect" cloud used by the CosyNight app (1.8.0+):
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import dataclasses
 import datetime
+import enum
 import json
 import logging
+import math
 import os
 import random
 import re
+import tempfile
 import time
 from email.utils import parsedate_to_datetime
 from typing import Any, Protocol, runtime_checkable
@@ -62,8 +66,29 @@ class BeurerCosyNightError(Exception):
     """Base exception for Beurer CosyNight."""
 
 
+class LoginRejection(enum.StrEnum):
+    """Why Beurer's login server rejected the email and password."""
+
+    INVALID_CREDENTIALS = "invalid_credentials"  # secrets-scan: allow (enum name)
+    ACCOUNT_NOT_CONFIRMED = "account_not_confirmed"
+    ACCOUNT_LOCKED = "account_locked"
+    PENDING_DELETION = "pending_deletion"
+
+
 class AuthError(BeurerCosyNightError):
-    """Authentication failed (401/403)."""
+    """Authentication failed (401/403, or the login server said invalid_grant).
+
+    ``reason`` says what the login server named as the cause when it rejected
+    the email and password.
+    """
+
+    def __init__(
+        self,
+        message: str = "",
+        reason: LoginRejection = LoginRejection.INVALID_CREDENTIALS,
+    ) -> None:
+        super().__init__(message)
+        self.reason = reason
 
 
 class ApiError(BeurerCosyNightError):
@@ -75,10 +100,14 @@ class ApiError(BeurerCosyNightError):
         *,
         status: int | None = None,
         retry_after: float | None = None,
+        error: str | None = None,
+        description: str | None = None,
     ) -> None:
         super().__init__(message)
         self.status = status
         self.retry_after = retry_after  # Seconds the server asked us to wait
+        self.error = error  # OIDC ``error`` code, if the body had one
+        self.description = description  # OIDC ``error_description``, if any
 
 
 # ---------------------------------------------------------------------------
@@ -169,17 +198,27 @@ class AiohttpClient:
     ) -> dict[str, Any]:
         try:
             async with self._session.request(
-                method, url, headers=headers, timeout=timeout, **kwargs
+                method,
+                url,
+                headers=headers,
+                timeout=timeout,
+                allow_redirects=False,  # Never forward credentials elsewhere
+                **kwargs,
             ) as resp:
                 if resp.status in (401, 403):
                     raise AuthError(f"HTTP {resp.status}")
+                if 300 <= resp.status < 400:
+                    raise ApiError(f"Unexpected redirect (HTTP {resp.status})")
                 if resp.status >= 400:
+                    detail, error, description = await self._error_fields(resp)
                     raise ApiError(
-                        f"HTTP {resp.status}{await self._error_detail(resp)}",
+                        f"HTTP {resp.status}{detail}",
                         status=resp.status,
                         retry_after=_parse_retry_after(
                             getattr(resp, "headers", None)
                         ),
+                        error=error,
+                        description=description,
                     )
                 text = await resp.text()
                 if not text.strip():
@@ -192,17 +231,25 @@ class AiohttpClient:
             raise ApiError(str(err)) from err
 
     @staticmethod
-    async def _error_detail(resp) -> str:
-        """Best-effort extraction of an OIDC/API error message."""
+    async def _error_fields(resp) -> tuple[str, str | None, str | None]:
+        """Best-effort extraction of an OIDC/API error.
+
+        Returns the message suffix for the exception text plus the OIDC
+        ``error`` and ``error_description`` values (None when absent).
+        """
         try:
             body = json.loads(await resp.text())
         except Exception:  # noqa: BLE001 - detail is purely informational
-            return ""
+            return "", None, None
         if not isinstance(body, dict):
-            return ""
-        detail = body.get("error_description") or body.get("description")
-        detail = detail or body.get("error") or body.get("message")
-        return f": {detail}" if detail else ""
+            return "", None, None
+        error = body.get("error")
+        description = body.get("error_description")
+        error = error if isinstance(error, str) else None
+        description = description if isinstance(description, str) else None
+        detail = description or body.get("description")
+        detail = detail or error or body.get("message")
+        return (f": {detail}" if detail else ""), error, description
 
     async def get(
         self,
@@ -374,6 +421,42 @@ class DeviceMetrics:
     price_per_kwh: float | None  # Latest electricity tariff, if one has been set
 
 
+def _classify_rejection(description: str | None) -> LoginRejection:
+    """Map an ``invalid_grant`` description to its cause.
+
+    The CosyNight app shows dedicated messages for ``account not confirmed``,
+    ``account locked``, ``account is waiting for deletion`` and ``app is
+    waiting for deletion``; any other description means wrong credentials.
+    """
+    text = (description or "").casefold()
+    if "not confirmed" in text:
+        return LoginRejection.ACCOUNT_NOT_CONFIRMED
+    if "locked" in text:
+        return LoginRejection.ACCOUNT_LOCKED
+    if "deletion" in text:
+        return LoginRejection.PENDING_DELETION
+    return LoginRejection.INVALID_CREDENTIALS
+
+
+def forget_login_state(token_path: str) -> None:
+    """Delete a stored token and any remembered login rejection.
+
+    Synchronous; run it in an executor. Called after the user re-authenticates
+    (so the next setup logs in with the new email and password) and when the
+    config entry is removed.
+    """
+    if token_path == os.devnull:
+        return
+    try:
+        os.remove(token_path)
+    except FileNotFoundError:
+        return
+    except OSError as err:
+        _LOGGER.warning(
+            "Could not delete the stored Beurer login state (%s)", type(err).__name__
+        )
+
+
 @dataclasses.dataclass
 class _Token:
     access_token: str
@@ -407,41 +490,101 @@ class BeurerCosyNight:
         self._refresh_lock = asyncio.Lock()
         self._blocked_until = 0.0  # time.monotonic() before which we stay quiet
         self._failures = 0  # Consecutive 429 / 5xx replies
+        # Set when the login server answered a password grant with
+        # ``invalid_grant``. Persisted: no further password grant is sent
+        # until it is cleared by re-authentication (forget_login_state), so a
+        # wrong password cannot lock the Beurer account.
+        self._rejection: LoginRejection | None = None
 
     # -- token persistence ---------------------------------------------------
 
     def _load_token(self) -> None:
-        """Load token from disk if it exists (sync - called via to_thread).
+        """Load token and login rejection from disk (sync - via to_thread).
 
-        Token files written by older versions (which used the previous
-        backend) are ignored, forcing a fresh login.
+        The file holds the token fields plus an optional ``login_rejected``
+        key. Token files written by older versions (which used the previous
+        backend) lack the token fields and are ignored, forcing a fresh login.
         """
         if self._token_path == os.devnull:
             return
         try:
-            if os.path.exists(self._token_path):
-                with open(self._token_path) as f:
-                    raw = json.load(f)
-                fields = {f.name for f in dataclasses.fields(_Token)}
-                if not isinstance(raw, dict) or not fields <= raw.keys():
-                    _LOGGER.info("Ignoring token file from a previous version")
-                    self._token = None
-                    return
-                self._token = _Token(**{k: raw[k] for k in fields})
-                _LOGGER.debug("Loaded token from %s", self._token_path)
-        except (json.JSONDecodeError, TypeError, OSError) as err:
-            _LOGGER.warning("Failed to load token from %s: %s", self._token_path, err)
+            with open(self._token_path, encoding="utf-8") as f:
+                raw = json.load(f)
+        except FileNotFoundError:
+            return
+        except (ValueError, OSError) as err:
+            _LOGGER.warning(
+                "Ignoring the unreadable Beurer login state (%s)", type(err).__name__
+            )
             self._token = None
+            return
+        if not isinstance(raw, dict):
+            _LOGGER.info("Ignoring token file from a previous version")
+            self._token = None
+            return
+        rejected = raw.get("login_rejected")
+        if rejected is not None:
+            try:
+                self._rejection = LoginRejection(rejected)
+            except ValueError:
+                self._rejection = LoginRejection.INVALID_CREDENTIALS
+        fields = {f.name for f in dataclasses.fields(_Token)}
+        if not fields <= raw.keys():
+            if rejected is None:
+                _LOGGER.info("Ignoring token file from a previous version")
+            self._token = None
+            return
+        try:
+            token = _Token(**{k: raw[k] for k in fields})
+            if not all(
+                math.isfinite(float(v)) for v in (token.expires_in, token.issued_at)
+            ):
+                raise ValueError("non-finite expiry")
+        except (TypeError, ValueError, OverflowError):
+            _LOGGER.warning("Ignoring a malformed stored Beurer token")
+            self._token = None
+            return
+        self._token = token
+        _LOGGER.debug("Loaded token from %s", self._token_path)
 
     def _save_token(self) -> None:
-        """Persist token to disk (sync - called via to_thread)."""
+        """Persist token and login rejection (sync - called via to_thread).
+
+        The state goes to a temporary file in the same directory (created
+        0600), is synced, and then replaces ``token_path``. A failed or
+        interrupted write leaves the previous file whole, and a symlink at
+        ``token_path`` is replaced, not followed.
+        """
+        if self._token_path == os.devnull:
+            return
+        state: dict[str, Any] = (
+            dataclasses.asdict(self._token) if self._token is not None else {}
+        )
+        if self._rejection is not None:
+            state["login_rejected"] = str(self._rejection)
+        directory = os.path.dirname(self._token_path) or "."
+        temporary: str | None = None
         try:
-            os.makedirs(os.path.dirname(self._token_path) or ".", exist_ok=True)
-            with open(self._token_path, "w") as f:
-                json.dump(dataclasses.asdict(self._token), f)
+            os.makedirs(directory, exist_ok=True)
+            with tempfile.NamedTemporaryFile(
+                "w",
+                encoding="utf-8",
+                dir=directory,
+                prefix=f".{os.path.basename(self._token_path)}.",
+                suffix=".tmp",
+                delete=False,
+            ) as f:
+                temporary = f.name
+                json.dump(state, f)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(temporary, self._token_path)
             _LOGGER.debug("Token persisted to %s", self._token_path)
         except OSError as err:
             _LOGGER.warning("Failed to persist token to %s: %s", self._token_path, err)
+            if temporary is not None:
+                with contextlib.suppress(OSError):
+                    os.remove(temporary)
 
     async def _update_token(self, body: dict) -> None:
         """Parse token response and persist to disk."""
@@ -530,9 +673,13 @@ class BeurerCosyNight:
             )
         except ApiError as err:
             self._note_failure(err)
-            # OIDC reports bad credentials / dead refresh tokens as HTTP 400.
-            if err.status == 400:
-                raise AuthError(str(err)) from err
+            # OIDC reports bad credentials / dead refresh tokens as HTTP 400
+            # ``invalid_grant``. Other 400s (invalid_client, unsupported
+            # grant, ...) are not about the user's credentials.
+            if err.status == 400 and err.error == "invalid_grant":
+                raise AuthError(
+                    str(err), _classify_rejection(err.description)
+                ) from err
             raise
         self._note_success()
         return body
@@ -580,10 +727,24 @@ class BeurerCosyNight:
 
     async def _authenticate_with_password(self, username: str, password: str) -> None:
         """Authenticate with username/password credentials."""
+        if self._rejection is not None:
+            raise AuthError(
+                "Beurer rejected the email and password "
+                f"({self._rejection}); waiting for re-authentication",
+                self._rejection,
+            )
         _LOGGER.debug("Requesting new token for %s", username)
-        body = await self._token_request(
-            {"grant_type": "password", "username": username, "password": password}
-        )
+        try:
+            body = await self._token_request(
+                {"grant_type": "password", "username": username, "password": password}
+            )
+        except AuthError as err:
+            # Remember the rejection so that no further password grant is
+            # sent (also across restarts) until the user re-authenticates.
+            self._rejection = err.reason
+            self._token = None
+            await asyncio.to_thread(self._save_token)
+            raise
         await self._update_token(body)
 
     async def _authenticate_with_password_with_retry(
@@ -596,7 +757,9 @@ class BeurerCosyNight:
             try:
                 await self._authenticate_with_password(username, password)
                 return
-            except (AuthError, ApiError) as err:
+            except AuthError:
+                raise  # Rejected credentials: retrying would only hammer Beurer
+            except ApiError as err:
                 last_error = err
                 if self._backoff_remaining() > 0:
                     break  # The server asked us to slow down: don't retry now

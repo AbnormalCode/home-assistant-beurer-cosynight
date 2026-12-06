@@ -56,6 +56,11 @@ def mock_hass(tmp_path):
     hass.config.currency = "GBP"
     hass.config_entries.async_forward_entry_setups = AsyncMock()
     hass.config_entries.async_unload_platforms = AsyncMock(return_value=True)
+
+    async def _run_in_executor(func, *args):
+        return func(*args)
+
+    hass.async_add_executor_job = _run_in_executor
     return hass
 
 

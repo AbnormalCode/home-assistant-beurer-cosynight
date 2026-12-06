@@ -100,10 +100,24 @@ class TestAuth:
 
     async def test_bad_credentials_http_400_is_auth_error(self):
         client = FakeHttpClient()
-        client.add_error(ApiError("HTTP 400: invalid_grant", status=400))
+        client.add_error(
+            ApiError("HTTP 400: invalid_grant", status=400, error="invalid_grant")
+        )
         hub = BeurerCosyNight(client, token_path="/dev/null")
         with pytest.raises(AuthError):
             await hub.authenticate("u", "wrong")
+
+    async def test_other_http_400_is_not_auth_error(self):
+        """invalid_client and friends say nothing about the user's password."""
+        client = FakeHttpClient()
+        client.add_error(
+            ApiError("HTTP 400: invalid_client", status=400, error="invalid_client")
+        )
+        hub = BeurerCosyNight(client, token_path="/dev/null")
+        with pytest.raises(ApiError) as excinfo:
+            await hub.authenticate("u", "pw")
+        assert not isinstance(excinfo.value, AuthError)
+        assert hub._rejection is None
 
     async def test_server_error_is_not_auth_error(self):
         client = FakeHttpClient()
@@ -477,7 +491,7 @@ class TestAiohttpClient:
         client, session = _client_with(_Resp(200, '{"a": 1}'))
         assert await client.get("http://x", headers={"h": "v"}, timeout=5) == {"a": 1}
         session.request.assert_called_once_with(
-            "GET", "http://x", headers={"h": "v"}, timeout=5
+            "GET", "http://x", headers={"h": "v"}, timeout=5, allow_redirects=False
         )
 
     async def test_empty_body_is_empty_dict(self):

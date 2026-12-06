@@ -206,8 +206,8 @@ class TestBackoff:
         sleep.assert_not_called()
         assert len(client.requests) == 1
 
-    async def test_auth_failures_still_retried(self, clock):
-        """A wrong password isn't a rate limit: existing retry behaviour stays."""
+    async def test_auth_failures_are_not_retried(self, clock):
+        """A rejected password is not retried: it could lock the account."""
         client = FakeHttpClient()
         for _ in range(3):
             client.add_error(AuthError("bad"))
@@ -215,7 +215,7 @@ class TestBackoff:
         with patch("custom_components.beurer_cosynight.beurer_cosynight.asyncio.sleep"):
             with pytest.raises(AuthError):
                 await hub._authenticate_with_password_with_retry("u", "p")
-        assert len(client.requests) == 3
+        assert len(client.requests) == 1
 
     async def test_successful_token_request_resets_backoff(self, clock):
         client = FakeHttpClient([TOKEN_RESPONSE])

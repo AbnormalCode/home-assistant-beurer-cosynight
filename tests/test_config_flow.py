@@ -8,7 +8,11 @@ import pytest
 
 from homeassistant.data_entry_flow import AbortFlow
 
-from custom_components.beurer_cosynight.beurer_cosynight import ApiError, AuthError
+from custom_components.beurer_cosynight.beurer_cosynight import (
+    ApiError,
+    AuthError,
+    LoginRejection,
+)
 from custom_components.beurer_cosynight.config_flow import BeurerCosyNightConfigFlow
 from custom_components.beurer_cosynight.const import DOMAIN
 
@@ -76,6 +80,7 @@ class TestConfigFlowUserStep:
             "custom_components.beurer_cosynight.config_flow.BeurerCosyNight"
         ) as MockHub:
             MockHub.return_value.authenticate = AsyncMock(return_value=None)
+            MockHub.return_value.list_devices = AsyncMock(return_value=[MagicMock()])
             with (
                 patch.object(flow, "async_set_unique_id", new_callable=AsyncMock),
                 patch.object(flow, "_abort_if_unique_id_configured"),
@@ -217,6 +222,7 @@ class TestConfigFlowReauth:
             "custom_components.beurer_cosynight.config_flow.BeurerCosyNight"
         ) as MockHub:
             MockHub.return_value.authenticate = AsyncMock(return_value=None)
+            MockHub.return_value.list_devices = AsyncMock(return_value=[MagicMock()])
             with (
                 patch.object(flow, "async_set_unique_id", new_callable=AsyncMock),
                 patch.object(flow, "_abort_if_unique_id_mismatch"),
@@ -318,6 +324,7 @@ class TestConfigFlowReauth:
             "custom_components.beurer_cosynight.config_flow.BeurerCosyNight"
         ) as MockHub:
             MockHub.return_value.authenticate = AsyncMock(return_value=None)
+            MockHub.return_value.list_devices = AsyncMock(return_value=[MagicMock()])
 
             async def _set_unique_id(uid, **kwargs):
                 flow.context["unique_id"] = uid
@@ -330,3 +337,91 @@ class TestConfigFlowReauth:
                             "password": "some_password",
                         }
                     )
+
+
+class TestLoginRejectionErrors:
+    """Each cause of a rejected login maps to its own form error."""
+
+    @pytest.mark.parametrize(
+        ("reason", "error"),
+        [
+            (LoginRejection.INVALID_CREDENTIALS, "invalid_auth"),
+            (LoginRejection.ACCOUNT_NOT_CONFIRMED, "account_not_confirmed"),
+            (LoginRejection.ACCOUNT_LOCKED, "account_locked"),
+            (LoginRejection.PENDING_DELETION, "pending_deletion"),
+        ],
+    )
+    async def test_user_step(self, flow, reason, error):
+        with patch(
+            "custom_components.beurer_cosynight.config_flow.BeurerCosyNight"
+        ) as MockHub:
+            MockHub.return_value.authenticate = AsyncMock(
+                side_effect=AuthError("rejected", reason)
+            )
+            result = await flow.async_step_user(
+                user_input={"username": "a@example.com", "password": "pw"}
+            )
+        assert result["errors"] == {"base": error}
+
+    async def test_no_blankets_shows_no_device_access(self, flow):
+        with patch(
+            "custom_components.beurer_cosynight.config_flow.BeurerCosyNight"
+        ) as MockHub:
+            MockHub.return_value.authenticate = AsyncMock(return_value=None)
+            MockHub.return_value.list_devices = AsyncMock(return_value=[])
+            result = await flow.async_step_user(
+                user_input={"username": "a@example.com", "password": "pw"}
+            )
+        assert result["type"] == "form"
+        assert result["errors"] == {"base": "no_device_access"}
+
+    async def test_validation_keeps_no_login_state(self, flow):
+        """The check must not write a rejection into the real entry's file."""
+        with patch(
+            "custom_components.beurer_cosynight.config_flow.BeurerCosyNight"
+        ) as MockHub:
+            MockHub.return_value.authenticate = AsyncMock(
+                side_effect=AuthError("rejected")
+            )
+            await flow.async_step_user(
+                user_input={"username": "a@example.com", "password": "pw"}
+            )
+        assert MockHub.call_args.kwargs["token_path"] == "/dev/null"
+
+    async def test_reauth_success_forgets_stored_login_state(self, mock_hass):
+        flow, entry = _make_reauth_flow(mock_hass)
+        with (
+            patch(
+                "custom_components.beurer_cosynight.config_flow.BeurerCosyNight"
+            ) as MockHub,
+            patch(
+                "custom_components.beurer_cosynight.config_flow.forget_login_state"
+            ) as forget,
+            patch.object(flow, "async_set_unique_id", new_callable=AsyncMock),
+            patch.object(flow, "_abort_if_unique_id_mismatch"),
+            patch.object(flow, "async_update_reload_and_abort", return_value={}),
+        ):
+            MockHub.return_value.authenticate = AsyncMock(return_value=None)
+            MockHub.return_value.list_devices = AsyncMock(return_value=[MagicMock()])
+            await flow.async_step_reauth_confirm(
+                user_input={"username": "test@example.com", "password": "new"}
+            )
+        forget.assert_called_once_with(mock_hass.config.path.return_value)
+
+    async def test_reauth_failure_keeps_stored_login_state(self, mock_hass):
+        flow, entry = _make_reauth_flow(mock_hass)
+        with (
+            patch(
+                "custom_components.beurer_cosynight.config_flow.BeurerCosyNight"
+            ) as MockHub,
+            patch(
+                "custom_components.beurer_cosynight.config_flow.forget_login_state"
+            ) as forget,
+        ):
+            MockHub.return_value.authenticate = AsyncMock(
+                side_effect=AuthError("rejected")
+            )
+            await flow.async_step_reauth_confirm(
+                user_input={"username": "test@example.com", "password": "bad"}
+            )
+        forget.assert_not_called()
