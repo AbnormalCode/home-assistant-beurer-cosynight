@@ -566,7 +566,7 @@ class BeurerCosyNightCard extends HTMLElement {
       .map((side, index) => {
         const timer = layout.timerRows.length ? layout.timerRows[0][index] : null;
         return `<div class="pillow"><span>${this._esc(this._sideLabel(side))}</span>${
-          timer ? `<span class="pillow-time"></span>` : ""
+          timer && this._config.show_pillow_timer !== false ? `<span class="pillow-time"></span>` : ""
         }</div>`;
       })
       .join("");
@@ -1204,6 +1204,10 @@ class BeurerCosyNightCardEditor extends HTMLElement {
     return String(this._config.layout || "bed").toLowerCase() === "plain" ? "plain" : "bed";
   }
 
+  get _showPillowTimer() {
+    return this._config.show_pillow_timer !== false;
+  }
+
   get _timerSelectEntity() {
     return this._config.timer_entity || this._config.timer_select_entity || "";
   }
@@ -1263,6 +1267,13 @@ class BeurerCosyNightCardEditor extends HTMLElement {
         </div>
 
         <div style="margin-bottom: 16px;">
+          <label>
+            <input type="checkbox" id="show-pillow-timer"${this._showPillowTimer ? " checked" : ""}>
+            Show countdown / next duration on the pillows
+          </label>
+        </div>
+
+        <div style="margin-bottom: 16px;">
           <h3>Zones</h3>
           <div id="zones-container"></div>
           <button id="add-zone" style="margin-top: 8px; padding: 6px 12px;">+ Add Zone</button>
@@ -1285,6 +1296,7 @@ class BeurerCosyNightCardEditor extends HTMLElement {
 
     const layoutSelect = this.querySelector("#layout");
     layoutSelect.addEventListener("change", () => this._updateConfig());
+    this.querySelector("#show-pillow-timer").addEventListener("change", () => this._updateConfig());
 
     const addZoneBtn = this.querySelector("#add-zone");
     addZoneBtn.addEventListener("click", () => this._addZone());
@@ -1416,6 +1428,8 @@ class BeurerCosyNightCardEditor extends HTMLElement {
   _updateConfig() {
     const title = this.querySelector("#title").value;
     const layout = this.querySelector("#layout")?.value || this._layout;
+    const pillowToggle = this.querySelector("#show-pillow-timer");
+    const showPillowTimer = pillowToggle ? pillowToggle.checked : this._showPillowTimer;
     const zones = this._zones.map((zone, idx) => ({
       name: this.querySelector(`.zone-name[data-idx="${idx}"]`)?.value || zone.name,
       entity: this.querySelector(`.zone-entity[data-idx="${idx}"]`)?.value || zone.entity,
@@ -1441,6 +1455,7 @@ class BeurerCosyNightCardEditor extends HTMLElement {
       ...this._config,
       title,
       layout,
+      show_pillow_timer: showPillowTimer,
       zones,
       timers,
     };
