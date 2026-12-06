@@ -15,6 +15,13 @@ a bundled Lovelace card.
   repeats are supported, so single occurrences can't be changed on their own.
   Schedules that are switched off are not shown.
 
+### Changed
+
+- The Firmware and Firmware update entities no longer show `installed_firmware`
+  or `available_firmware` attributes with a null value when Beurer's servers
+  don't report a firmware version for a device (some accounts don't). The
+  Firmware sensor still shows "unknown" in that case.
+
 ## [3.0.5] - 2026-12-05
 
 ### Fixed

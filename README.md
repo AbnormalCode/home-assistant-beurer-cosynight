@@ -77,7 +77,7 @@ Each connected mattress pad creates the following entities, named after the devi
 | **Energy (latest day)** / **Cost (latest day)** | Sensor | `sensor.left_side_energy_latest_day` | Usage reported for the most recent day (kWh, and cost in your Home Assistant currency). |
 | **Energy (this month)** / **Cost (this month)** | Sensor | `sensor.left_side_energy_this_month` | Total for the latest month with data. |
 | **Electricity tariff** | Number (per kWh) | `number.left_side_electricity_tariff` | The price per kWh used for the cost figures. Setting it updates your Beurer account. |
-| **Firmware** | Sensor (diagnostic) | `sensor.left_side_firmware` | Installed firmware; the `available_firmware` attribute shows the latest one. |
+| **Firmware** | Sensor (diagnostic) | `sensor.left_side_firmware` | Installed firmware; the `available_firmware` attribute shows the latest one. Shows "unknown" if Beurer's servers don't report a version for your device. |
 | **Firmware update** | Binary sensor (diagnostic) | `binary_sensor.left_side_firmware_update` | On when Beurer has a newer firmware. Install it from the Beurer app (Bluetooth). |
 | **Active device** | Binary sensor (diagnostic) | `binary_sensor.left_side_active_device` | On when this is the device selected in the Beurer app. |
 | **Set as active device** | Button (config) | `button.left_side_set_as_active_device` | Makes this the device selected in the Beurer app. |
