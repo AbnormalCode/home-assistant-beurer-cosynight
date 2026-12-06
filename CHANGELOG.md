@@ -10,7 +10,8 @@ a bundled Lovelace card.
 - Card: each pillow now shows a live countdown while that side is heating, and
   "Next: 30m" (the chosen duration) when idle, so it is clear how long a level
   change will heat for. Turn it off with `show_pillow_timer: false` or the new
-  checkbox in the card editor.
+  checkbox in the card editor. The Left/Right pillow label can likewise be hidden
+  with `show_pillow_label: false`.
 
 ### Fixed
 
