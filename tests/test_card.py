@@ -127,9 +127,7 @@ async def test_registration_failure_does_not_break_setup(card_hass, resources):
     assert resources.created == []
 
 
-async def test_registration_deferred_until_home_assistant_starts(
-    card_hass, resources
-):
+async def test_registration_deferred_until_home_assistant_starts(card_hass, resources):
     """During startup, registration waits for the started event."""
     card_hass.is_running = False
 

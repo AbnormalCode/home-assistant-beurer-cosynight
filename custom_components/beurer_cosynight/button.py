@@ -65,7 +65,9 @@ class StopButton(CoordinatorEntity[BeurerCosyNightCoordinator], ButtonEntity):
         await self.coordinator.execute_quickstart(qs)
 
 
-class SetActiveButton(CoordinatorEntity[BeurerCosyNightAccountCoordinator], ButtonEntity):
+class SetActiveButton(
+    CoordinatorEntity[BeurerCosyNightAccountCoordinator], ButtonEntity
+):
     """Button to make this device the account's active device (as in the app)."""
 
     _attr_has_entity_name = True

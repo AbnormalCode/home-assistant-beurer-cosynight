@@ -214,9 +214,7 @@ class AiohttpClient:
                     raise ApiError(
                         f"HTTP {resp.status}{detail}",
                         status=resp.status,
-                        retry_after=_parse_retry_after(
-                            getattr(resp, "headers", None)
-                        ),
+                        retry_after=_parse_retry_after(getattr(resp, "headers", None)),
                         error=error,
                         description=description,
                     )
@@ -677,9 +675,7 @@ class BeurerCosyNight:
             # ``invalid_grant``. Other 400s (invalid_client, unsupported
             # grant, ...) are not about the user's credentials.
             if err.status == 400 and err.error == "invalid_grant":
-                raise AuthError(
-                    str(err), _classify_rejection(err.description)
-                ) from err
+                raise AuthError(str(err), _classify_rejection(err.description)) from err
             raise
         self._note_success()
         return body

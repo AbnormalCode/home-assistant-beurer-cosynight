@@ -130,9 +130,17 @@ class TestBackoff:
         assert len(client.requests) == 1  # second call never hit the network
 
         clock["now"] += 61  # past the 120 s window
-        client.add_response({"id": "d1", "name": "n", "active": True,
-                             "bodySetting": 0, "feetSetting": 0, "heartbeat": 0,
-                             "timer": 0})
+        client.add_response(
+            {
+                "id": "d1",
+                "name": "n",
+                "active": True,
+                "bodySetting": 0,
+                "feetSetting": 0,
+                "heartbeat": 0,
+                "timer": 0,
+            }
+        )
         assert (await hub.get_status("d1")).id == "d1"
         assert hub._failures == 0
 
@@ -162,9 +170,17 @@ class TestBackoff:
         with pytest.raises(ApiError):
             await hub.list_devices()
 
-        client.add_response({"id": "d1", "name": "n", "active": False,
-                             "bodySetting": 0, "feetSetting": 0, "heartbeat": 0,
-                             "timer": 0})
+        client.add_response(
+            {
+                "id": "d1",
+                "name": "n",
+                "active": False,
+                "bodySetting": 0,
+                "feetSetting": 0,
+                "heartbeat": 0,
+                "timer": 0,
+            }
+        )
         status = await hub.quickstart(Quickstart(0, 0, "d1", 0))
         assert status.bodySetting == 0
         assert len(client.requests) == 2

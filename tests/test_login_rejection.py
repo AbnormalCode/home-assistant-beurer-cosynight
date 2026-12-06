@@ -105,7 +105,9 @@ class TestRejectionState:
         client.add_error(_invalid_grant())
         client.add_response(TOKEN_RESPONSE)
         await hub._refresh_token()
-        grants = [r[2]["data"]["grant_type"] for r in client.requests if r[2].get("data")]
+        grants = [
+            r[2]["data"]["grant_type"] for r in client.requests if r[2].get("data")
+        ]
         assert grants[-2:] == ["refresh_token", "password"]
         assert hub._rejection is None
 

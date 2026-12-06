@@ -839,9 +839,9 @@ class TestAsyncQuickstartReturnsStatus:
         qs = Quickstart(bodySetting=3, feetSetting=5, id="device-123", timespan=3600)
         result = await hub.quickstart(qs)
 
-        assert isinstance(
-            result, Status
-        ), f"quickstart() should return a Status, got {type(result)}"
+        assert isinstance(result, Status), (
+            f"quickstart() should return a Status, got {type(result)}"
+        )
         assert result.bodySetting == 3
         assert result.feetSetting == 5
         assert result.id == "device-123"

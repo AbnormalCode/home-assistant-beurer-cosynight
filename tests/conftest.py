@@ -144,9 +144,7 @@ class FakeHttpClient:
         headers: dict[str, str] | None = None,
         timeout: float | None = None,
     ) -> dict:
-        self.requests.append(
-            ("DELETE", url, {"headers": headers, "timeout": timeout})
-        )
+        self.requests.append(("DELETE", url, {"headers": headers, "timeout": timeout}))
         return self._next_response()
 
     async def close(self) -> None:

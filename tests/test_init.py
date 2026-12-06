@@ -200,9 +200,7 @@ class TestAsyncSetupEntry:
             MockCoord.return_value = AsyncMock()
             await async_setup_entry(mock_hass, mock_entry)
 
-        registered = {
-            c[0][1] for c in mock_hass.services.async_register.call_args_list
-        }
+        registered = {c[0][1] for c in mock_hass.services.async_register.call_args_list}
         assert registered == set(SERVICES)
         call_args = next(
             c

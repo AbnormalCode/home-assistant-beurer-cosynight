@@ -89,7 +89,11 @@ class TestEventsBetween:
 
     def test_other_device_is_skipped(self):
         events = events_between(
-            [make_timetable(device_id="other")], MOCK_DEVICE_ID, MON, dt(2026, 1, 12), UTC
+            [make_timetable(device_id="other")],
+            MOCK_DEVICE_ID,
+            MON,
+            dt(2026, 1, 12),
+            UTC,
         )
         assert events == []
 
@@ -158,12 +162,15 @@ class TestScheduleCalendar:
 
     def test_event_is_current_period(self, account, device):
         cal = ScheduleCalendar(account, MagicMock(), device)
-        with patch(
-            "custom_components.beurer_cosynight.calendar.dt_util.now",
-            return_value=dt(2026, 1, 6, 1),
-        ), patch(
-            "custom_components.beurer_cosynight.calendar.dt_util.get_default_time_zone",
-            return_value=UTC,
+        with (
+            patch(
+                "custom_components.beurer_cosynight.calendar.dt_util.now",
+                return_value=dt(2026, 1, 6, 1),
+            ),
+            patch(
+                "custom_components.beurer_cosynight.calendar.dt_util.get_default_time_zone",
+                return_value=UTC,
+            ),
         ):
             event = cal.event
         assert event is not None
@@ -171,12 +178,15 @@ class TestScheduleCalendar:
 
     def test_event_is_next_period(self, account, device):
         cal = ScheduleCalendar(account, MagicMock(), device)
-        with patch(
-            "custom_components.beurer_cosynight.calendar.dt_util.now",
-            return_value=dt(2026, 1, 6, 12),
-        ), patch(
-            "custom_components.beurer_cosynight.calendar.dt_util.get_default_time_zone",
-            return_value=UTC,
+        with (
+            patch(
+                "custom_components.beurer_cosynight.calendar.dt_util.now",
+                return_value=dt(2026, 1, 6, 12),
+            ),
+            patch(
+                "custom_components.beurer_cosynight.calendar.dt_util.get_default_time_zone",
+                return_value=UTC,
+            ),
         ):
             event = cal.event
         assert event.start == dt(2026, 1, 12, 23)
@@ -195,9 +205,7 @@ class TestScheduleCalendar:
             "custom_components.beurer_cosynight.calendar.dt_util.get_default_time_zone",
             return_value=UTC,
         ):
-            events = await cal.async_get_events(
-                MagicMock(), MON, dt(2026, 1, 20)
-            )
+            events = await cal.async_get_events(MagicMock(), MON, dt(2026, 1, 20))
         assert [e.start for e in events] == [
             dt(2026, 1, 5, 23),
             dt(2026, 1, 12, 23),
@@ -267,8 +275,14 @@ def writable(device):
     two_periods = make_timetable(
         "t2",
         weekdays=[6, 7],
-        body=[TimetableSetting("08:00", "09:00", 2), TimetableSetting("22:00", "23:00", 5)],
-        feet=[TimetableSetting("08:00", "09:00", 1), TimetableSetting("22:00", "23:00", 3)],
+        body=[
+            TimetableSetting("08:00", "09:00", 2),
+            TimetableSetting("22:00", "23:00", 5),
+        ],
+        feet=[
+            TimetableSetting("08:00", "09:00", 1),
+            TimetableSetting("22:00", "23:00", 3),
+        ],
     )
     coord = MagicMock()
     coord.data = AccountData(
@@ -340,11 +354,15 @@ class TestWriting:
 
         coord.async_call.side_effect = fake_call
         await cal.async_create_event(
-            dtstart=dt(2026, 1, 5, 21), dtend=dt(2026, 1, 5, 22),
-            summary="5", rrule="FREQ=WEEKLY",
+            dtstart=dt(2026, 1, 5, 21),
+            dtend=dt(2026, 1, 5, 22),
+            summary="5",
+            rrule="FREQ=WEEKLY",
         )
         assert coord.async_call.await_args_list[-1].args == (
-            hub.set_timetable_active, "new", True,
+            hub.set_timetable_active,
+            "new",
+            True,
         )
 
     @pytest.mark.parametrize(
@@ -361,8 +379,10 @@ class TestWriting:
     async def test_create_rejects_what_beurer_cannot_store(self, writable, bad):
         cal, coord, _ = writable
         event = dict(
-            dtstart=dt(2026, 1, 5, 21), dtend=dt(2026, 1, 5, 22),
-            summary="Body 5, Feet 5", rrule="FREQ=WEEKLY",
+            dtstart=dt(2026, 1, 5, 21),
+            dtend=dt(2026, 1, 5, 22),
+            summary="Body 5, Feet 5",
+            rrule="FREQ=WEEKLY",
         )
         event.update(bad)
         with pytest.raises(HomeAssistantError):
@@ -374,8 +394,10 @@ class TestWriting:
         coord.async_call.side_effect = ValueError("periods overlap")
         with pytest.raises(HomeAssistantError, match="periods overlap"):
             await cal.async_create_event(
-                dtstart=dt(2026, 1, 5, 21), dtend=dt(2026, 1, 5, 22),
-                summary="5", rrule="FREQ=WEEKLY",
+                dtstart=dt(2026, 1, 5, 21),
+                dtend=dt(2026, 1, 5, 22),
+                summary="5",
+                rrule="FREQ=WEEKLY",
             )
 
     async def test_update_in_place(self, writable):

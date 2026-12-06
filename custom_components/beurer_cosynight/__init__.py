@@ -101,6 +101,7 @@ STARTUP_LISTENER_KEY = "startup_listener"
 LOVELACE_RETRY_MAX = 5
 LOVELACE_RETRY_DELAY = 2
 
+
 def _hhmm(value: object) -> str:
     """Validate a time of day and return it as ``HH:MM``."""
     return cv.time(value).strftime("%H:%M")
@@ -240,9 +241,7 @@ async def _async_register_card(hass: HomeAssistant) -> None:
         try:
             await hass.http.async_register_static_paths(
                 [
-                    StaticPathConfig(
-                        CARD_URL, str(frontend_file), cache_headers=False
-                    ),
+                    StaticPathConfig(CARD_URL, str(frontend_file), cache_headers=False),
                     StaticPathConfig(
                         CARD_URL_ALIAS, str(frontend_file), cache_headers=False
                     ),
